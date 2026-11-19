@@ -60,12 +60,23 @@ const storedAfterDraft = await service.readJson(project, 'story/premise.json')
 assert.equal((storedAfterDraft?.candidates ?? []).length, 0, 'draft 模式不应把候选写盘')
 assert.equal(storedAfterDraft?.chosen ?? null, null)
 
-// 确认草稿后锁定
+// 未确认草稿落盘，重启后可恢复
+await service.savePremiseDraft(project, {
+  fields: { title: '草稿书名', premise: '草稿核心内容', protagonist: '沈砚', length: { chapters: 8, wordsPerChapter: 2000 } },
+  referenceId: 'ref-1',
+})
+const savedDraft = await service.readJson(project, 'story/premise.json')
+assert.equal(savedDraft.status, 'candidate')
+assert.equal(savedDraft.draft.premise, '草稿核心内容', '草稿应写入 premise.json')
+assert.equal(savedDraft.draft.referenceId, 'ref-1')
+
+// 确认草稿后锁定，并清空临时草稿
 const confirmed = await service.commitPremiseDraft(project, {
   fields: { title: '测试书名', premise: '一个刀客在边城找回被夺走的姓氏。', protagonist: '沈砚', length: { chapters: 12, wordsPerChapter: 2500 } },
 })
 assert.equal(confirmed.status, 'confirmed')
 assert.ok(confirmed.chosenHash)
+assert.equal((await service.readJson(project, 'story/premise.json')).draft, null, '确认后应清空草稿')
 await assert.rejects(
   () => service.updatePremise(project, { title: '改标题' }),
   /构思已确认/,
@@ -101,6 +112,7 @@ assert.ok(!existsSync(join(project, 'story', 'chapters', '001')), '应删除章�
 const premiseAfterReset = await service.readJson(project, 'story/premise.json')
 assert.equal(premiseAfterReset.status, 'candidate')
 assert.equal(premiseAfterReset.chosen, null)
+assert.equal(premiseAfterReset.draft, null, '重置后应清空草稿')
 assert.ok(existsSync(join(project, 'story', 'style', 'contract.json')), '重置不应删除文风契约')
 
 await rm(home, { recursive: true, force: true })

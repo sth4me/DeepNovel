@@ -1086,6 +1086,12 @@ export function apply(ctx) {
           history: params.history,
           draft: true,
         }, signal)
+      case 'premise-save-draft':
+        return service.savePremiseDraft(agent, {
+          fields: params.fields,
+          referenceId: params.referenceId,
+          pending: params.pending,
+        })
       case 'premise-confirm-draft':
         return service.commitPremiseDraft(agent, { fields: params.fields })
       case 'premise-reset-downstream':

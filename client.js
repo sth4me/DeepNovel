@@ -8240,28 +8240,33 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
       const premise = state.premise ?? {}
       const chosen = premise.chosen ?? null
       const confirmed = premise.status === 'confirmed' && Boolean(chosen)
+      const savedDraft = premise.draft && typeof premise.draft === 'object' ? premise.draft : null
+      const initialDraft = chosen ?? savedDraft ?? {}
       const [fields, setFields] = useState(() => ({
-        title: chosen?.title ?? '',
-        premise: chosen?.premise ?? '',
-        protagonist: chosen?.protagonist ?? '',
-        genre: Array.isArray(chosen?.genre) ? chosen.genre : [],
+        title: initialDraft.title ?? '',
+        premise: initialDraft.premise ?? '',
+        protagonist: initialDraft.protagonist ?? '',
+        genre: Array.isArray(initialDraft.genre) ? initialDraft.genre : [],
         length: {
-          chapters: Number(chosen?.length?.chapters ?? 12) || 12,
-          wordsPerChapter: Number(chosen?.length?.wordsPerChapter ?? 2500) || 2500,
+          chapters: Number(initialDraft.length?.chapters ?? 12) || 12,
+          wordsPerChapter: Number(initialDraft.length?.wordsPerChapter ?? 2500) || 2500,
         },
       }))
       const [input, setInput] = useState('')
       const [history, setHistory] = useState([])
       const [working, setWorking] = useState(false)
-      const [pending, setPending] = useState(null)
+      const [pending, setPending] = useState(() => (savedDraft?.pending && typeof savedDraft.pending === 'object'
+        ? { draft: savedDraft.pending, input: '' }
+        : null))
       const [versions, setVersions] = useState([])
       const [refs, setRefs] = useState({ sources: [] })
-      const [refId, setRefId] = useState('')
+      const [refId, setRefId] = useState(() => savedDraft?.referenceId ?? '')
       const [newBookParent, setNewBookParent] = useState(null)
       const [newBookName, setNewBookName] = useState('')
       const [resetBusy, setResetBusy] = useState(false)
 
       const chosenId = chosen?.id ?? null
+      const lastConfirmedRef = useRef(confirmed)
       useEffect(() => {
         if (confirmed && chosen) {
           setFields({
@@ -8274,18 +8279,28 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
               wordsPerChapter: Number(chosen.length?.wordsPerChapter ?? 2500) || 2500,
             },
           })
-          return
+        } else if (lastConfirmedRef.current && !confirmed && !chosen) {
+          // 从“已确认”被重置回草稿：清空本地草稿
+          setFields({ title: '', premise: '', protagonist: '', genre: [], length: { chapters: 12, wordsPerChapter: 2500 } })
+          setPending(null)
+          setVersions([])
+          setRefId('')
         }
-        if (premise.status === 'candidate' && !chosen) {
-          setFields({
-            title: '',
-            premise: '',
-            protagonist: '',
-            genre: [],
-            length: { chapters: 12, wordsPerChapter: 2500 },
-          })
-        }
-      }, [confirmed, chosenId, premise.status])
+        lastConfirmedRef.current = confirmed
+      }, [confirmed, chosenId])
+
+      // 未确认草稿自动保存（防抖），重启/刷新后恢复
+      useEffect(() => {
+        if (confirmed || !state.projectRoot) return undefined
+        const timer = setTimeout(() => {
+          runProjectAction(state.projectRoot, 'premise-save-draft', {
+            fields,
+            referenceId: refId || null,
+            pending: pending?.draft ?? null,
+          }).catch(() => {})
+        }, 800)
+        return () => clearTimeout(timer)
+      }, [confirmed, state.projectRoot, fields, refId, pending])
 
       useEffect(() => {
         if (confirmed || !state.projectRoot) return undefined

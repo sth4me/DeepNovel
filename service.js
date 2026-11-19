@@ -2973,6 +2973,50 @@ export class NovelWriterService {
     return { deleted: true }
   }
 
+  /** 保存未确认的构思草稿（重启/刷新后可恢复）。 */
+  async savePremiseDraft(agent, options = {}) {
+    await this.assertInitialized(agent)
+    const premise = (await this.readJson(agent, 'story/premise.json').catch(() => null)) ?? {
+      status: 'candidate',
+      candidates: [],
+      chosen: null,
+    }
+    if (premise.status === 'confirmed') return { saved: false, reason: 'confirmed' }
+    const source = options.fields && typeof options.fields === 'object' ? options.fields : {}
+    const draft = {
+      title: String(source.title ?? ''),
+      premise: String(source.premise ?? ''),
+      protagonist: String(source.protagonist ?? ''),
+      genre: Array.isArray(source.genre) ? source.genre.map(String).filter(Boolean) : [],
+      length: {
+        chapters: Number(source.length?.chapters ?? 0) || 0,
+        wordsPerChapter: Number(source.length?.wordsPerChapter ?? 0) || 0,
+      },
+      referenceId: options.referenceId == null ? null : String(options.referenceId),
+      pending: options.pending && typeof options.pending === 'object'
+        ? {
+            title: String(options.pending.title ?? ''),
+            premise: String(options.pending.premise ?? ''),
+            protagonist: String(options.pending.protagonist ?? ''),
+            genre: Array.isArray(options.pending.genre) ? options.pending.genre.map(String).filter(Boolean) : [],
+            length: {
+              chapters: Number(options.pending.length?.chapters ?? 0) || 0,
+              wordsPerChapter: Number(options.pending.length?.wordsPerChapter ?? 0) || 0,
+            },
+          }
+        : null,
+      updatedAt: now(),
+    }
+    const next = {
+      ...premise,
+      status: 'candidate',
+      draft,
+      updatedAt: now(),
+    }
+    await this.writeJson(agent, 'story/premise.json', next)
+    return { saved: true, draft }
+  }
+
   /** 确认一份草稿（不依赖候选列表），确认后构思锁定。 */
   async commitPremiseDraft(agent, options = {}) {
     await this.assertInitialized(agent)
@@ -2997,6 +3041,7 @@ export class NovelWriterService {
       status: 'confirmed',
       candidates: Array.isArray(previous?.candidates) ? previous.candidates : [],
       chosen,
+      draft: null,
       chosenHash: this.hashInputs(chosen),
       confirmedAt: now(),
       updatedAt: now(),
@@ -3043,6 +3088,7 @@ export class NovelWriterService {
       status: 'candidate',
       candidates: [],
       chosen: null,
+      draft: null,
       chosenHash: null,
       confirmedAt: null,
       updatedAt: now(),
