@@ -6222,6 +6222,9 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
                       scopeBadge(skill),
                       skill?.overridesBuiltin ? h('span', { key: 'override', className: 'nw-badge cur' }, '覆盖内置') : null,
                       tags.map((tag) => h('span', { key: tag, className: 'nw-badge' }, tag)),
+                      Array.isArray(skill?.references) && skill.references.length
+                        ? h('span', { key: 'refs', className: 'nw-badge cur' }, `资料 ${skill.references.length}`)
+                        : null,
                     ),
                     h('div', { className: 'nw-actions', style: { margin: 0 } },
                       skill?.source === 'builtin'
@@ -6236,6 +6239,10 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
                     ),
                   ),
                   skill?.description ? h('div', { className: 'nw-muted', style: { marginTop: '2px' } }, skill.description) : null,
+                  Array.isArray(skill?.references) && skill.references.length
+                    ? h('div', { className: 'nw-muted', style: { marginTop: '2px', fontSize: '11px' } },
+                        `深入资料：${skill.references.map((item) => item.title || item.name).join('、')}（用 novel_skill 按需读取）`)
+                    : null,
                   expanded
                     ? h('div', { style: { marginTop: '6px' } },
                         preview?.loading
@@ -8258,6 +8265,7 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
       const [pending, setPending] = useState(() => (savedDraft?.pending && typeof savedDraft.pending === 'object'
         ? { draft: savedDraft.pending, input: '' }
         : null))
+      const [elements, setElements] = useState(null)
       const [versions, setVersions] = useState(() => (Array.isArray(savedDraft?.versions) ? savedDraft.versions : []))
       const [refs, setRefs] = useState({ sources: [] })
       const [refId, setRefId] = useState(() => savedDraft?.referenceId ?? '')
@@ -8302,6 +8310,19 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
         }, 800)
         return () => clearTimeout(timer)
       }, [confirmed, state.projectRoot, fields, refId, pending, versions])
+
+      useEffect(() => {
+        if (confirmed || !state.projectRoot) return undefined
+        let alive = true
+        runProjectAction(state.projectRoot, 'skills-list', {})
+          .then((data) => {
+            if (!alive) return
+            const flow = (data?.skills ?? []).find((item) => item.name === 'flow-premise')
+            if (Array.isArray(flow?.elements) && flow.elements.length) setElements(flow.elements)
+          })
+          .catch(() => {})
+        return () => { alive = false }
+      }, [confirmed, state.projectRoot])
 
       useEffect(() => {
         if (confirmed || !state.projectRoot) return undefined
@@ -8528,16 +8549,26 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
             h('h3', { className: 'nw-h3' }, '故事核心'),
             h('span', { className: 'nw-badge' }, fields.premise || fields.title ? '草稿中' : '未开始'),
             (() => {
-              const checks = [
-                { key: '书名', done: Boolean(String(fields.title ?? '').trim()) },
-                { key: '主角', done: Boolean(String(fields.protagonist ?? '').trim()) },
-                { key: '故事核心', done: Boolean(String(fields.premise ?? '').trim()) },
-                { key: '篇幅', done: Number(fields.length?.chapters) > 0 && Number(fields.length?.wordsPerChapter) > 0 },
-              ]
-              const done = checks.filter((item) => item.done).length
-              const missing = checks.filter((item) => !item.done).map((item) => item.key)
+              const isFieldDone = (element) => {
+                if (element.kind === 'pair') {
+                  return Number(fields.length?.chapters) > 0 && Number(fields.length?.wordsPerChapter) > 0
+                }
+                if (element.key === 'reader' || element.key === 'conflict') return true
+                return Boolean(String(fields[element.key] ?? '').trim())
+              }
+              const checks = Array.isArray(elements) && elements.length
+                ? elements.map((element) => ({ key: element.label, done: isFieldDone(element), required: element.required !== false }))
+                : [
+                    { key: '书名', done: Boolean(String(fields.title ?? '').trim()), required: true },
+                    { key: '主角', done: Boolean(String(fields.protagonist ?? '').trim()), required: true },
+                    { key: '故事核心', done: Boolean(String(fields.premise ?? '').trim()), required: true },
+                    { key: '篇幅', done: Number(fields.length?.chapters) > 0 && Number(fields.length?.wordsPerChapter) > 0, required: true },
+                  ]
+              const requiredChecks = checks.filter((item) => item.required)
+              const done = requiredChecks.filter((item) => item.done).length
+              const missing = requiredChecks.filter((item) => !item.done).map((item) => item.key)
               return h('div', { className: 'nw-row', style: { gap: '6px', marginLeft: '4px' } },
-                h('span', { className: 'nw-muted', style: { fontSize: '11px' } }, `要素 ${done}/${checks.length}`),
+                h('span', { className: 'nw-muted', style: { fontSize: '11px' } }, `要素 ${done}/${requiredChecks.length}`),
                 missing.length
                   ? h('span', { className: 'nw-muted', style: { fontSize: '11px' } }, `缺：${missing.join('、')}`)
                   : h('span', { className: 'nw-badge ok', style: { fontSize: '10px' } }, '齐全'),

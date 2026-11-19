@@ -5544,6 +5544,7 @@ export class NovelWriterService {
         tasks: skill.tasks ?? [],
         flow: true,
         references: flowSkillReferences(skill),
+        elements: Array.isArray(skill.elements) ? skill.elements : [],
       })
     }
     for (const skill of imported) {
