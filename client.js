@@ -480,6 +480,26 @@ window.__ModuleLoader__.load({
 .nw-manuscript p{text-indent:2em;text-align:justify;margin:0 0 .62em}
 .nw-manuscript p:last-child{margin-bottom:0}
 .nw-reader-tools{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin:2px 0 6px;font-size:11px;flex-wrap:wrap}
+.nw-premise-page{max-width:960px;margin:0 auto;width:100%}
+.nw-draft-card{padding:18px 20px}
+.nw-draft-card .nw-label{font-size:12.5px}
+.nw-draft-card .nw-input,.nw-draft-card .nw-textarea{font-size:14px;line-height:1.7}
+.nw-draft-card .nw-textarea{min-height:220px}
+.nw-draft-input-row{display:flex;gap:8px;align-items:stretch;margin-top:6px}
+.nw-draft-input-row .nw-input{flex:1;min-height:40px}
+.nw-draft-send{flex:0 0 auto;min-width:104px}
+.nw-draft-diff{margin-top:14px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1);padding:14px 16px}
+.nw-draft-diff-head{display:flex;align-items:baseline;gap:10px;margin-bottom:10px}
+.nw-draft-diff-cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:900px){.nw-draft-diff-cols{grid-template-columns:1fr}}
+.nw-draft-diff-col{min-width:0;display:flex;flex-direction:column;gap:4px}
+.nw-draft-diff-col>.nw-label{font-size:11.5px;opacity:.7}
+.nw-draft-diff-text{margin:0;padding:12px 14px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2);font-size:13.5px;line-height:1.85;max-height:280px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+.nw-draft-diff-text.after{border-color:var(--dsw-alias-brand-primary)}
+.nw-draft-empty{color:var(--dsw-alias-label-tertiary);font-size:13px}
+.nw-draft-versions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:14px}
+.nw-draft-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.nw-draft-actions .nw-btn.primary{min-width:132px}
 .nw-context-row{display:flex;gap:10px;font-size:11.5px;line-height:1.7}
 .nw-context-row>span:first-child{flex:0 0 84px;text-align:right;opacity:.6}
 .nw-prop-diff{margin-top:8px;max-height:320px;overflow:auto;background:var(--dsw-alias-bg-layer-1);border-radius:9px;padding:8px 10px;font-size:12px;line-height:1.6}
@@ -8419,7 +8439,7 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
       )
 
       if (confirmed) {
-        return h('div', null,
+        return h('div', { className: 'nw-premise-page' },
           h(StepIntro, {
             eyebrow: '02 / 构思',
             title: '故事核心已确认',
@@ -8479,7 +8499,7 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
         ),
       )
 
-      return h('div', null,
+      return h('div', { className: 'nw-premise-page' },
         h(StepIntro, {
           eyebrow: '02 / 构思',
           title: '先写出故事核心',
@@ -8487,24 +8507,23 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
           desc: '把脑子里的想法说出来，AI 整理成草稿填进下面；可以直接改，满意后确认。确认后锁定。',
           hints: ['说想法或直接手写', '保留或撤销整理结果', '确认构思，进入文风'],
         }),
-        h('div', { className: 'nw-card' },
+        h('div', { className: 'nw-card nw-draft-card' },
           h('div', { className: 'nw-row' },
             h('h3', { className: 'nw-h3' }, '故事核心'),
             h('span', { className: 'nw-badge' }, fields.premise || fields.title ? '草稿中' : '未开始'),
           ),
           h('div', { className: 'nw-field' },
             h('label', { className: 'nw-label' }, '你脑子里现在有什么？（一句话也行）'),
-            h('div', { className: 'nw-actions', style: { marginTop: '4px' } },
+            h('div', { className: 'nw-draft-input-row' },
               h('input', {
                 className: 'nw-input',
-                style: { flex: 1 },
                 placeholder: '比如：一个查不出自己身份的捕快，在连环案里发现凶手是自己',
                 value: input,
                 disabled: working,
                 onChange: (event) => setInput(event.target.value),
                 onKeyDown: (event) => { if (event.key === 'Enter') send() },
               }),
-              h('button', { type: 'button', className: 'nw-btn primary', disabled: working || busy || !input.trim(), onClick: send }, working ? '整理中…' : '整理成草稿'),
+              h('button', { type: 'button', className: 'nw-btn primary nw-draft-send', disabled: working || busy || !input.trim(), onClick: send }, working ? '整理中…' : '整理成草稿'),
             ),
           ),
           referencePicker,
@@ -8539,19 +8558,23 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
             ),
           ),
           pending
-            ? h('div', { className: 'nw-card', style: { background: 'var(--dsw-alias-bg-layer-1)' } },
-                h('div', { className: 'nw-eyebrow' }, '整理结果（保留或撤销）'),
-                h('div', { className: 'nw-grid-2' },
-                  h('div', null,
-                    h('div', { className: 'nw-label' }, '当前'),
-                    h('pre', { className: 'nw-pre', style: { maxHeight: '180px', whiteSpace: 'pre-wrap' } }, fields.premise || '（空）'),
+            ? h('div', { className: 'nw-draft-diff' },
+                h('div', { className: 'nw-draft-diff-head' },
+                  h('div', { className: 'nw-eyebrow' }, 'AI 整理结果'),
+                  h('span', { className: 'nw-muted' }, '确认后替换为右侧内容'),
+                ),
+                h('div', { className: 'nw-draft-diff-cols' },
+                  h('div', { className: 'nw-draft-diff-col' },
+                    h('div', { className: 'nw-label' }, '当前草稿'),
+                    h('pre', { className: 'nw-draft-diff-text' },
+                      fields.premise ? fields.premise : h('span', { className: 'nw-draft-empty' }, '还没写内容')),
                   ),
-                  h('div', null,
+                  h('div', { className: 'nw-draft-diff-col' },
                     h('div', { className: 'nw-label' }, '整理后'),
-                    h('pre', { className: 'nw-pre', style: { maxHeight: '180px', whiteSpace: 'pre-wrap' } }, pending.draft.premise || '（空）'),
+                    h('pre', { className: 'nw-draft-diff-text after' }, pending.draft.premise || '（空）'),
                   ),
                 ),
-                h('div', { className: 'nw-actions' },
+                h('div', { className: 'nw-actions', style: { marginTop: '12px' } },
                   h('button', {
                     type: 'button',
                     className: 'nw-btn primary',
@@ -8570,7 +8593,7 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
               )
             : null,
           versions.length
-            ? h('div', { className: 'nw-row', style: { marginTop: '8px', flexWrap: 'wrap', gap: '6px' } },
+            ? h('div', { className: 'nw-draft-versions' },
                 h('span', { className: 'nw-muted' }, '写法：'),
                 versions.map((version, index) => h('button', {
                   key: `version-${index}`,
@@ -8581,7 +8604,7 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
                 }, version.label || `写法 ${index + 1}`)),
               )
             : null,
-          h('div', { className: 'nw-actions', style: { marginTop: '10px' } },
+          h('div', { className: 'nw-draft-actions' },
             h('button', { type: 'button', className: 'nw-btn', disabled: working || busy, onClick: rephrase }, '换几个写法'),
             h('button', { type: 'button', className: 'nw-btn primary', disabled: working || busy || !String(fields.premise ?? '').trim(), onClick: confirm }, '就这个构思'),
           ),
