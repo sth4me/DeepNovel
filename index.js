@@ -1075,6 +1075,27 @@ export function apply(ctx) {
         return service.restorePremiseBatch(agent, { batchId: params.batchId })
       case 'premise-commit':
         return service.commitPremise(agent, { candidateId: params.candidateId })
+      case 'premise-draft':
+        return service.premiseCandidates(agent, {
+          count: params.count,
+          genre: params.genre,
+          audience: params.audience,
+          instruction: params.instruction,
+          reference: params.reference,
+          intent: params.intent,
+          history: params.history,
+          draft: true,
+        }, signal)
+      case 'premise-confirm-draft':
+        return service.commitPremiseDraft(agent, { fields: params.fields })
+      case 'premise-reset-downstream':
+        return service.resetPremiseDownstream(agent)
+      case 'premise-new-book':
+        return service.createBookFromPremise(agent, {
+          targetRoot: params.targetRoot,
+          includeStyle: params.includeStyle,
+          includeWritingNotes: params.includeWritingNotes,
+        })
       case 'premise-update':
         return service.updatePremise(agent, params.fields ?? params)
       case 'style-apply':

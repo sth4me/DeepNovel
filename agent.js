@@ -299,11 +299,11 @@ export function apply(ctx) {
   registerTool(ctx, {
     name: 'novel_premise',
     description:
-      '构思工具。action=candidates 生成 3~5 个题材候选（差异明显，含 logline/卖点/主角/冲突/结局/篇幅/风险）；action=commit 确认某个候选；action=update 修改已确认构思的字段；action=delete 清空构思（回到未开始）；action=status 读取当前构思状态。',
+      '构思工具。action=candidates 生成 3~5 个题材候选（差异明显，含 logline/卖点/主角/冲突/结局/篇幅/风险）；action=commit 确认某个候选；action=confirm-draft 确认一份草稿（确认后锁定，不能 update）；action=reset-downstream 重置构思并删除设定/大纲/章节；action=new-book 基于已确认构思在新目录建书；action=update 只在未确认时可用；action=delete 清空构思（回到未开始）；action=status 读取当前构思状态。',
     parameters: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['candidates', 'commit', 'update', 'delete', 'status'] },
+        action: { type: 'string', enum: ['candidates', 'commit', 'confirm-draft', 'update', 'delete', 'status', 'reset-downstream', 'new-book'] },
         count: { type: 'number', description: '候选数量，1~5，默认 3' },
         candidateId: { type: 'string', description: 'commit 时的候选 id' },
         genre: { type: 'array', items: { type: 'string' }, description: '题材方向' },
@@ -314,6 +314,7 @@ export function apply(ctx) {
           additionalProperties: true,
           description: 'update 时修改的构思字段：title/premise/protagonist/genre/length{chapters,wordsPerChapter}',
         },
+        targetRoot: { type: 'string', description: 'new-book 时新书的绝对目录（必须是不存在的或空目录）' },
       },
       required: ['action'],
       additionalProperties: false,
@@ -323,6 +324,13 @@ export function apply(ctx) {
       const service = getNovelWriter()
       if (args?.action === 'commit') {
         return service.commitPremise(exec.agent, { candidateId: args.candidateId })
+      }
+      if (args?.action === 'confirm-draft') {
+        return service.commitPremiseDraft(exec.agent, { fields: args?.fields ?? {} })
+      }
+      if (args?.action === 'reset-downstream') return service.resetPremiseDownstream(exec.agent)
+      if (args?.action === 'new-book') {
+        return service.createBookFromPremise(exec.agent, { targetRoot: args?.targetRoot })
       }
       if (args?.action === 'update') return service.updatePremise(exec.agent, args?.fields ?? {})
       if (args?.action === 'delete') return service.deletePremise(exec.agent)

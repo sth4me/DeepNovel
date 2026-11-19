@@ -2801,6 +2801,14 @@ export class NovelWriterService {
       },
     }))
 
+    if (options.draft === true) {
+      return {
+        drafts: candidates,
+        runId: generated.runId,
+        usage: generated.usage,
+        durationMs: generated.first.durationMs,
+      }
+    }
     const runId = generated.runId
     const updatedAt = now()
     const next = {
@@ -2916,9 +2924,13 @@ export class NovelWriterService {
     return { status: next.status, chosen, chosenHash: next.chosenHash }
   }
 
-  async updatePremise(agent, fields = {}) {    await this.assertInitialized(agent)
+  async updatePremise(agent, fields = {}) {
+    await this.assertInitialized(agent)
     const premise = await this.readJson(agent, 'story/premise.json')
     if (!premise?.chosen) throw new Error('还没有已确认的构思可供修改')
+    if (premise.status === 'confirmed') {
+      throw new Error('构思已确认，不能直接修改：要换构思请「基于此新建一本书」，或先「重置构思」（会删除已有的设定/大纲/章节）')
+    }
     const chosen = {
       id: premise.chosen.id,
       title: premise.chosen.title ?? '',
@@ -2959,6 +2971,127 @@ export class NovelWriterService {
     store.deletePremise()
     await this.deleteStoryFile(agent, 'story/premise.json').catch(() => {})
     return { deleted: true }
+  }
+
+  /** 确认一份草稿（不依赖候选列表），确认后构思锁定。 */
+  async commitPremiseDraft(agent, options = {}) {
+    await this.assertInitialized(agent)
+    const fields = options.fields && typeof options.fields === 'object' ? options.fields : {}
+    const premiseText = String(fields.premise ?? '').trim()
+    if (!premiseText) throw new Error('故事核心不能为空')
+    const chosen = {
+      id: `chosen-${Date.now()}`,
+      title: String(fields.title ?? '').trim(),
+      premise: premiseText,
+      genre: Array.isArray(fields.genre) ? fields.genre.map(String).filter(Boolean) : [],
+      protagonist: String(fields.protagonist ?? '').trim(),
+      length: {
+        chapters: Number(fields.length?.chapters ?? 0) || 0,
+        wordsPerChapter: Number(fields.length?.wordsPerChapter ?? 0) || 0,
+      },
+      createdAt: now(),
+    }
+    const previous = await this.readJson(agent, 'story/premise.json').catch(() => null)
+    const next = {
+      ...(previous ?? { candidates: [] }),
+      status: 'confirmed',
+      candidates: Array.isArray(previous?.candidates) ? previous.candidates : [],
+      chosen,
+      chosenHash: this.hashInputs(chosen),
+      confirmedAt: now(),
+      updatedAt: now(),
+    }
+    await this.writeJson(agent, 'story/premise.json', next)
+    return { status: next.status, chosen, chosenHash: next.chosenHash }
+  }
+
+  /**
+   * 重置构思并删除下游生成：设定、大纲、章节正文、状态、事实、能力体系。
+   * 保留：项目设置、文风契约与模板、写作要求、资料与素材、运行记录。删除前自动快照。
+   */
+  async resetPremiseDownstream(agent) {
+    await this.assertInitialized(agent)
+    const outline = await this.readJson(agent, 'story/plot/outline.json').catch(() => null)
+    const chapters = (outline?.volumes ?? []).flatMap((volume) => volume.chapters ?? [])
+    const chapterNumbers = chapters.map((chapter) => Number(chapter.number)).filter((number) => Number.isFinite(number))
+    const snapshot = await this.createProjectSnapshot(agent)
+    const cwd = await this.cwd(agent)
+    const removed = []
+    await this.withWatchSuspended(cwd, async () => {
+      for (const relative of [
+        'story/chapters',
+        'story/state',
+        'story/bible',
+        'story/plot',
+        'story/power.json',
+        'story/facts.json',
+      ]) {
+        const host = await this.resolveHostPath(relative, cwd)
+        if (!host) continue
+        try {
+          await rm(host, { recursive: true, force: true })
+          removed.push(relative)
+        } catch (error) {
+          throw new Error(`删除 ${relative} 失败：${errorText(error)}`)
+        }
+      }
+    })
+    this.disposeStores()
+    const previous = await this.readJson(agent, 'story/premise.json').catch(() => null)
+    await this.writeJson(agent, 'story/premise.json', {
+      ...(previous ?? { candidates: [] }),
+      status: 'candidate',
+      candidates: [],
+      chosen: null,
+      chosenHash: null,
+      confirmedAt: null,
+      updatedAt: now(),
+    })
+    await this.pruneOutlineAudit(agent).catch(() => {})
+    return {
+      snapshot,
+      removed,
+      removedChapters: chapterNumbers.length,
+    }
+  }
+
+  /** 基于已确认构思在新目录建一本书：复制构思与文风，可选复制写作要求。 */
+  async createBookFromPremise(agent, options = {}) {
+    await this.assertInitialized(agent)
+    const premise = await this.readJson(agent, 'story/premise.json')
+    if (!premise?.chosen) throw new Error('还没有确认的构思')
+    const targetRoot = String(options.targetRoot ?? '').trim()
+    if (!targetRoot) throw new Error('请选择新书目录')
+    const existing = await readdir(targetRoot).catch(() => null)
+    if (existing && existing.length > 0) throw new Error('目标目录不是空目录，请选择新目录')
+    await mkdir(targetRoot, { recursive: true })
+    const project = await this.readJson(agent, this.marker)
+    const title = premise.chosen.title || '未命名'
+    await this.initProject(targetRoot, { title, language: project?.language ?? 'zh' })
+    const timestamp = now()
+    await this.writeJson(targetRoot, 'story/premise.json', {
+      status: 'confirmed',
+      candidates: [],
+      chosen: { ...premise.chosen, createdAt: timestamp },
+      chosenHash: this.hashInputs(premise.chosen),
+      confirmedAt: timestamp,
+      updatedAt: timestamp,
+    })
+    let styleCopied = false
+    if (options.includeStyle !== false) {
+      const style = await this.readJson(agent, 'story/style/contract.json').catch(() => null)
+      if (style) {
+        await this.writeJson(targetRoot, 'story/style/contract.json', style)
+        styleCopied = true
+      }
+      const templates = await this.readJson(agent, 'story/style/templates.json').catch(() => null)
+      if (templates) await this.writeJson(targetRoot, 'story/style/templates.json', templates)
+    }
+    if (options.includeWritingNotes !== false && project?.writingNotes) {
+      const nextProject = await this.readJson(targetRoot, this.marker)
+      await this.writeJson(targetRoot, this.marker, { ...nextProject, writingNotes: project.writingNotes })
+    }
+    return { targetRoot, title, styleCopied }
   }
 
   /* ------------------------------ P0：文风 ------------------------------ */

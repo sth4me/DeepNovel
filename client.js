@@ -1867,7 +1867,6 @@ window.__ModuleLoader__.load({
         window.addEventListener('mousemove', onMove)
         window.addEventListener('mouseup', onUp)
       }
-      const [direction, setDirection] = usePersistedInput(root, 'premiseDirection')
       const [inspectorOpen, setInspectorOpen] = useState(() =>
         typeof window === 'undefined' ? true : window.innerWidth > 1180,
       )
@@ -2452,7 +2451,7 @@ window.__ModuleLoader__.load({
             : tab === 'project'
               ? h(ProjectView, { state, run, busy, catalog, goTo: setTab, setToast, setFocusChapter })
               : tab === 'premise'
-                ? h(PremiseView, { state, run, busy, direction, setDirection, goTo: setTab, setToast })
+                ? h(PremiseView, { state, run, busy, goTo: setTab, setToast })
                 : tab === 'style'
                   ? h(StyleView, { state, run, busy, setToast })
                   : tab === 'bible'
@@ -6678,10 +6677,51 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
           className: libTab === 'materials' ? 'nw-btn primary' : 'nw-btn',
           onClick: () => setLibTab('materials'),
         }, '素材库'),
+        h('button', {
+          type: 'button',
+          className: libTab === 'deconstruct' ? 'nw-btn primary' : 'nw-btn',
+          onClick: () => setLibTab('deconstruct'),
+        }, '拆书'),
       )
 
       if (libTab === 'materials') {
         return h('div', null, tabsRow, h(MaterialsLibraryCard, { state, run, busy: pageBusy, setToast }))
+      }
+
+      if (libTab === 'deconstruct') {
+        const saveAnalysisAsReference = async (analysis, title) => {
+          if (!root) throw new Error('没有当前项目')
+          const content = [
+            analysis.summary ? `## 概述\n${analysis.summary}` : '',
+            Array.isArray(analysis.hooks) && analysis.hooks.length ? `## 可复用钩子\n${analysis.hooks.map((item) => `- ${item}`).join('\n')}` : '',
+            Array.isArray(analysis.characters) && analysis.characters.length ? `## 人物\n${analysis.characters.map((item) => `- ${item}`).join('\n')}` : '',
+          ].filter(Boolean).join('\n\n')
+          const response = await fetch('/novel-writer/reference', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              projectRoot: root,
+              op: 'save',
+              input: {
+                title: `拆书：${title || analysis.summary?.slice(0, 20) || '未命名'}`,
+                kind: 'idea',
+                tags: ['拆书'],
+                note: '来自拆书工具的分析结论',
+                content: content || JSON.stringify(analysis).slice(0, 8000),
+              },
+            }),
+          })
+          const body = await response.json()
+          if (!body?.ok) throw new Error(body?.error?.message ?? '保存失败')
+          await load()
+        }
+        return h('div', null, tabsRow,
+          h('div', { className: 'nw-card' },
+            h('h3', { className: 'nw-h3' }, '拆书'),
+            h('p', { className: 'nw-muted' }, '分析一本已有小说，提炼结构、人物与可复用钩子。结果可以存为灵感资料，供构思时参考；拆书本身不等于本书设定。'),
+          ),
+          h(DeconstructPanel, { state, run, busy: pageBusy, setToast, onSaveReference: saveAnalysisAsReference }),
+        )
       }
 
       return h('div', { className: 'nw-stack' },
@@ -8080,7 +8120,7 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
       )
     }
 
-    function DeconstructPanel({ state, run, busy, setDirection, setToast }) {
+    function DeconstructPanel({ state, run, busy, setToast, onSaveReference }) {
       const [title, setTitle] = useState('')
       const [text, setText] = useState('')
       const [analysis, setAnalysis] = useState(null)
@@ -8102,10 +8142,14 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
           setWorking(false)
         }
       }
-      const useAsDirection = () => {
-        if (!analysis) return
-        setDirection([analysis.summary, (analysis.hooks ?? []).slice(0, 3).join('；')].filter(Boolean).join('\n'))
-        setToast('已把拆书结论填入方向框')
+      const saveAsReference = async () => {
+        if (!analysis || typeof onSaveReference !== 'function') return
+        try {
+          await onSaveReference(analysis, title)
+          setToast('已存为灵感资料')
+        } catch (error) {
+          setToast(`保存失败：${String(error?.message ?? error)}`)
+        }
       }
       return h('div', { className: 'nw-card', style: { marginTop: '10px' } },
         h('div', { className: 'nw-row' },
@@ -8135,7 +8179,9 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
           ? h('div', { style: { marginTop: '8px' } },
               h(DeconstructResult, { data: analysis, stages }),
               h('div', { className: 'nw-actions' },
-                h('button', { type: 'button', className: 'nw-btn', onClick: useAsDirection }, '用作构思方向'),
+                typeof onSaveReference === 'function'
+                  ? h('button', { type: 'button', className: 'nw-btn', onClick: saveAsReference }, '存为灵感资料')
+                  : null,
               ),
             )
           : null,
@@ -8170,332 +8216,375 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
       )
     }
 
-    function PremiseChat({ state, run, busy, setToast, chosen }) {
-      const storedChat = state?.premiseChat ?? { messages: [], batches: [] }
-      const [mode, setMode] = useState('candidates')
+    function PremiseView({ state, run, busy, goTo, setToast }) {
+      const premise = state.premise ?? {}
+      const chosen = premise.chosen ?? null
+      const confirmed = premise.status === 'confirmed' && Boolean(chosen)
+      const [fields, setFields] = useState(() => ({
+        title: chosen?.title ?? '',
+        premise: chosen?.premise ?? '',
+        protagonist: chosen?.protagonist ?? '',
+        genre: Array.isArray(chosen?.genre) ? chosen.genre : [],
+        length: {
+          chapters: Number(chosen?.length?.chapters ?? 12) || 12,
+          wordsPerChapter: Number(chosen?.length?.wordsPerChapter ?? 2500) || 2500,
+        },
+      }))
       const [input, setInput] = useState('')
-      const [messages, setMessages] = useState(() => storedChat.messages ?? [])
-      const [batches, setBatches] = useState(() => storedChat.batches ?? [])
-      const [activeBatchId, setActiveBatchId] = useState(() => storedChat.activeBatchId ?? null)
-      const [sparks, setSparks] = useState(() => {
-        const latest = [...(storedChat.batches ?? [])].reverse().find((batch) => batch.mode === 'sparks')
-        return latest?.ideas ?? []
-      })
+      const [history, setHistory] = useState([])
       const [working, setWorking] = useState(false)
-      const [streamText, setStreamText] = useState('')
-      const [brief, setBrief] = useState(() => storedChat.brief ?? '')
-      const chatEndRef = useRef(null)
+      const [pending, setPending] = useState(null)
+      const [versions, setVersions] = useState([])
+      const [refs, setRefs] = useState({ sources: [] })
+      const [refId, setRefId] = useState('')
+      const [newBookParent, setNewBookParent] = useState(null)
+      const [newBookName, setNewBookName] = useState('')
+      const [resetBusy, setResetBusy] = useState(false)
+
+      const chosenId = chosen?.id ?? null
       useEffect(() => {
-        if (!messages.length) return
-        chatEndRef.current?.scrollIntoView({ block: 'nearest' })
-      }, [messages.length])
-      const newId = (prefix) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-      const persistChat = async (nextMessages, nextBatches, nextActive, nextBrief = brief) => {
-        try {
-          await run('premise-chat-save', {
-            messages: nextMessages,
-            batches: nextBatches,
-            brief: nextBrief,
-            activeBatchId: nextActive,
-          }, { silent: true })
-        } catch {
-          setToast?.('构思对话保存失败：候选已生成，但刷新后可能丢失聊天记录')
+        if (confirmed && chosen) {
+          setFields({
+            title: chosen.title ?? '',
+            premise: chosen.premise ?? '',
+            protagonist: chosen.protagonist ?? '',
+            genre: Array.isArray(chosen.genre) ? chosen.genre : [],
+            length: {
+              chapters: Number(chosen.length?.chapters ?? 12) || 12,
+              wordsPerChapter: Number(chosen.length?.wordsPerChapter ?? 2500) || 2500,
+            },
+          })
+          return
         }
-      }
-      const restoreBatch = async (batchId) => {
-        setWorking(true)
-        try {
-          await run('premise-restore-batch', { batchId }, { silent: true })
-          setActiveBatchId(batchId)
-          setToast?.('已恢复该批候选')
-        } catch (error) {
-          setToast?.(error.message)
-        } finally {
-          setWorking(false)
+        if (premise.status === 'candidate' && !chosen) {
+          setFields({
+            title: '',
+            premise: '',
+            protagonist: '',
+            genre: [],
+            length: { chapters: 12, wordsPerChapter: 2500 },
+          })
         }
-      }
+      }, [confirmed, chosenId, premise.status])
+
+      useEffect(() => {
+        if (confirmed || !state.projectRoot) return undefined
+        let alive = true
+        fetch(`/novel-writer/references?projectRoot=${encodeURIComponent(state.projectRoot)}`, { cache: 'no-store' })
+          .then((response) => response.json())
+          .then((body) => { if (alive && body?.ok) setRefs(body.data ?? { sources: [] }) })
+          .catch(() => {})
+        return () => { alive = false }
+      }, [confirmed, state.projectRoot])
+
+      const update = (key, value) => setFields((prev) => ({ ...prev, [key]: value }))
+      const updateLength = (key, value) => setFields((prev) => ({
+        ...prev,
+        length: { ...(prev.length ?? {}), [key]: Number(value) || 0 },
+      }))
+      const reference = (refs.sources ?? []).find((item) => item.id === refId) ?? null
+      const applyDraft = (draft) => setFields((prev) => ({
+        title: draft?.title || prev.title,
+        premise: draft?.premise || prev.premise,
+        protagonist: draft?.protagonist || prev.protagonist,
+        genre: Array.isArray(draft?.genre) && draft.genre.length ? draft.genre : prev.genre,
+        length: draft?.length
+          ? {
+              chapters: Number(draft.length.chapters ?? prev.length?.chapters) || prev.length?.chapters || 0,
+              wordsPerChapter: Number(draft.length.wordsPerChapter ?? prev.length?.wordsPerChapter) || prev.length?.wordsPerChapter || 0,
+            }
+          : prev.length,
+      }))
+
       const send = async () => {
         const text = input.trim()
-        if (!text || busy || working) return
-        const userMessage = { id: newId('msg'), role: 'user', content: text, createdAt: new Date().toISOString() }
-        const history = [...messages, userMessage]
-        setMessages(history)
-        setInput('')
-        setStreamText('')
+        if (!text || working || busy) return
         setWorking(true)
         try {
-          let assistantContent = ''
-          let batch = null
-          if (mode === 'sparks') {
-            const result = await run('inspiration-generate', { topic: text, count: 3, history: messages }, { silent: true })
-            const ideas = result?.ideas ?? []
-            setSparks(ideas)
-            assistantContent = ideas.length
-              ? ideas.map((idea, index) => `${index + 1}. ${idea.title || '桥段'}：${idea.hook || idea.scene || ''}`).join('\n')
-              : '没有生成新的桥段。'
-            batch = {
-              id: newId('batch'),
-              createdAt: new Date().toISOString(),
-              mode: 'sparks',
-              instruction: text,
-              candidates: [],
-              ideas,
-            }
-          } else {
-            let nextBrief = brief
-            try {
-              const intentResult = await run('premise-intent', {
-                history: messages,
-                instruction: text,
-              }, { silent: true })
-              nextBrief = String(intentResult?.intent ?? brief ?? '').trim()
-            } catch {
-              // 意图摘要失败不阻塞抽卡，退回上一次摘要或空摘要
-            }
-            if (nextBrief) setBrief(nextBrief)
-            const result = await postPremiseStream(state.cwd, {
-              count: 3,
-              instruction: text,
-              history: messages,
-              reference: chosen ?? undefined,
-              intent: nextBrief || undefined,
-            }, (raw) => setStreamText(raw))
-            const candidates = result?.candidates ?? []
-            assistantContent = candidates.length
-              ? candidates.map((candidate, index) => `${index + 1}. ${candidate.title || candidate.premise || ''}`).join('\n')
-              : '没有生成新的候选。'
-            batch = {
-              id: newId('batch'),
-              createdAt: new Date().toISOString(),
-              mode: 'candidates',
-              instruction: text,
-              candidates,
-              ideas: [],
-            }
-            const nextMessages = [...history, {
-              id: newId('msg'),
-              role: 'assistant',
-              content: assistantContent,
-              createdAt: new Date().toISOString(),
-              batchId: batch.id,
-            }].slice(-200)
-            const nextBatches = [...batches, batch].slice(-30)
-            setMessages(nextMessages)
-            setBatches(nextBatches)
-            setActiveBatchId(batch.id)
-            await persistChat(nextMessages, nextBatches, batch.id, nextBrief)
+          const result = await run('premise-draft', {
+            instruction: text,
+            reference: reference ? { title: reference.title, kind: reference.kind, note: reference.note } : undefined,
+            history: history.slice(-12),
+            count: 1,
+          }, { silent: true })
+          const draft = result?.drafts?.[0] ?? null
+          if (!draft) {
+            setToast?.('没有整理出草稿，换个说法再试')
             return
           }
-          const assistantMessage = {
-            id: newId('msg'),
-            role: 'assistant',
-            content: assistantContent,
-            createdAt: new Date().toISOString(),
-            batchId: batch.id,
-          }
-          const nextMessages = [...history, assistantMessage].slice(-200)
-          const nextBatches = [...batches, batch].slice(-30)
-          setMessages(nextMessages)
-          setBatches(nextBatches)
-          setActiveBatchId(batch.id)
-          await persistChat(nextMessages, nextBatches, batch.id)
+          setPending({ draft, input: text })
+          setHistory((prev) => [...prev, { role: 'user', content: text }].slice(-20))
+          setInput('')
         } catch (error) {
-          const failureMessage = {
-            id: newId('msg'),
-            role: 'assistant',
-            content: `生成失败：${error.message}`,
-            createdAt: new Date().toISOString(),
-          }
-          const nextMessages = [...history, failureMessage]
-          setMessages(nextMessages)
-          await persistChat(nextMessages, batches, activeBatchId)
-          setToast?.(error.message)
+          setToast?.(String(error?.message ?? error))
         } finally {
           setWorking(false)
         }
       }
-      const promoteIdea = (idea) => {
-        setMode('candidates')
-        setInput([idea.hook, idea.scene, idea.note].filter(Boolean).join('；'))
-      }
-      const candidateBatches = batches
-        .map((batch, index) => ({ batch, index }))
-        .filter(({ batch }) => batch.mode === 'candidates' && batch.candidates.length)
-        .slice(-6)
-      return h('div', { className: 'nw-card' },
-        h('div', { className: 'nw-row' },
-          h('h3', { className: 'nw-h3' }, '构思对话'),
-          h('div', { className: 'nw-actions', style: { margin: 0 } },
-            h('button', { type: 'button', className: `nw-btn${mode === 'candidates' ? ' primary' : ''}`, disabled: working, onClick: () => setMode('candidates') }, '生成候选'),
-            h('button', { type: 'button', className: `nw-btn${mode === 'sparks' ? ' primary' : ''}`, disabled: working, onClick: () => setMode('sparks') }, '桥段灵感'),
-          ),
-        ),
-        h('p', { className: 'nw-muted' }, mode === 'candidates'
-          ? '每轮生成一套新的完整候选；继续提意见可以再生成下一批。'
-          : '先要几个具体桥段，不直接定完整构思；满意后可以转成候选继续聊。'),
-        brief
-          ? h('div', { className: 'nw-banner', style: { marginTop: '6px' } },
-              h('span', { className: 'nw-muted' }, `我理解的意图：${brief}`),
-            )
-          : null,
-        messages.length
-          ? h('div', { style: { marginTop: '6px', maxHeight: '260px', overflow: 'auto' } },
-              messages.map((message, index) =>
-                h('div', { key: index, className: 'nw-card', style: { marginBottom: '6px', background: 'var(--dsw-alias-bg-layer-1)' } },
-                  h('div', { className: 'nw-eyebrow' }, message.role === 'assistant' ? 'AI' : '你'),
-                  h('div', { className: 'nw-muted', style: { whiteSpace: 'pre-wrap' } }, message.content),
-                ),
-              ),
-              h('div', { ref: chatEndRef }),
-            )
-          : null,
-        streamText
-          ? h('details', { className: 'nw-qa-details', style: { marginTop: '6px' }, open: working },
-              h('summary', { className: 'nw-qa-summary-line' }, `AI 实时输出 · ${streamText.length} 字符`),
-              h('pre', { className: 'nw-pre', style: { maxHeight: '180px', overflow: 'auto' } }, streamText.slice(-4000)),
-            )
-          : null,
-        candidateBatches.length
-          ? h('div', { style: { marginTop: '6px' } },
-              h('div', { className: 'nw-muted', style: { marginBottom: '4px' } }, '历史候选批次（可恢复）'),
-              h('div', { className: 'nw-actions', style: { marginTop: 0 } },
-                candidateBatches.map(({ batch, index }) =>
-                  h('button', {
-                    key: batch.id,
-                    type: 'button',
-                    className: `nw-btn${activeBatchId === batch.id ? ' primary' : ''}`,
-                    disabled: working || busy,
-                    title: batch.instruction || '恢复这批候选',
-                    onClick: () => restoreBatch(batch.id),
-                  }, `第 ${index + 1} 批`),
-                ),
-              ),
-            )
-          : null,
-        mode === 'sparks' && sparks.length
-          ? h('div', { style: { marginTop: '8px' } },
-              sparks.map((idea, index) =>
-                h('div', { key: index, className: 'nw-card', style: { marginBottom: '6px', background: 'var(--dsw-alias-bg-layer-1)' } },
-                  h('div', { className: 'nw-row' }, h('span', { className: 'nw-eyebrow' }, idea.title || `桥段 ${index + 1}`)),
-                  idea.hook ? h('div', { className: 'nw-logline' }, idea.hook) : null,
-                  idea.scene ? h('div', { className: 'nw-muted', style: { marginTop: '3px' } }, idea.scene) : null,
-                  h('div', { className: 'nw-actions' },
-                    h('button', { type: 'button', className: 'nw-btn', disabled: working, onClick: () => promoteIdea(idea) }, '转成候选'),
-                  ),
-                ),
-              ),
-            )
-          : null,
-        h('div', { className: 'nw-actions', style: { marginTop: '8px' } },
-          h('input', {
-            className: 'nw-input',
-            style: { flex: '1 1 320px' },
-            placeholder: mode === 'candidates' ? '例如：再来三个更市井的；第二个更冷硬；不要复仇线' : '例如：女角出场、一场冲突、一个反转',
-            value: input,
-            disabled: working || busy,
-            onChange: (event) => setInput(event.target.value),
-            onKeyDown: (event) => { if (event.key === 'Enter') send() },
-          }),
-          h('button', { type: 'button', className: 'nw-btn primary', disabled: working || busy || !input.trim(), onClick: send }, working ? '生成中…' : '发送'),
-        ),
-        chosen ? h('div', { className: 'nw-muted', style: { marginTop: '6px' } }, '已确认一个构思；如要重新发散，可以直接继续对话，再确认新的候选。') : null,
-      )
-    }
 
-    function PremiseView({ state, run, busy, direction, setDirection, goTo, setToast }) {
-      const premise = state.premise ?? { candidates: [], chosen: null }
-      const candidates = premise.candidates ?? []
-      const chosen = premise.chosen
-      const [compare, setCompare] = useState(false)
+      const rephrase = async () => {
+        if (working || busy) return
+        setWorking(true)
+        try {
+          const result = await run('premise-draft', {
+            instruction: fields.premise || input,
+            history: history.slice(-12),
+            count: 2,
+          }, { silent: true })
+          const drafts = result?.drafts ?? []
+          if (!drafts.length) {
+            setToast?.('没有生成新的写法')
+            return
+          }
+          setVersions(drafts.map((draft, index) => ({ ...draft, label: draft.title || `写法 ${index + 1}` })))
+          setToast?.('已生成几种写法，点版本切换')
+        } catch (error) {
+          setToast?.(String(error?.message ?? error))
+        } finally {
+          setWorking(false)
+        }
+      }
+
+      const confirm = async () => {
+        if (working || busy) return
+        if (!String(fields.premise ?? '').trim()) {
+          setToast?.('先把故事核心写出来')
+          return
+        }
+        setWorking(true)
+        try {
+          await run('premise-confirm-draft', { fields }, { silent: true, throwOnError: true })
+          setToast?.('构思已确认，下一步：设置文风')
+        } catch (error) {
+          setToast?.(String(error?.message ?? error))
+        } finally {
+          setWorking(false)
+        }
+      }
+
+      const startNewBook = async () => {
+        try {
+          const uiWorkspace = resolveUiWorkspace()
+          const dir = await uiWorkspace?.pickDirectory?.()
+          if (!dir) return
+          setNewBookParent(dir)
+          setNewBookName(String(fields.title ?? '').trim())
+        } catch (error) {
+          setToast?.(String(error?.message ?? error))
+        }
+      }
+
+      const createNewBook = async () => {
+        const name = String(newBookName ?? '').trim()
+        if (!newBookParent || !name) {
+          setToast?.('先选目录并填书名')
+          return
+        }
+        const separator = String(newBookParent).includes('\\') ? '\\' : '/'
+        const targetRoot = `${String(newBookParent).replace(/[\\/]+$/, '')}${separator}${name}`
+        setWorking(true)
+        try {
+          const result = await run('premise-new-book', { targetRoot }, { silent: true, throwOnError: true })
+          setToast?.(`已创建《${result?.title ?? name}》，打开新项目后可继续`)
+          setNewBookParent(null)
+          setNewBookName('')
+        } catch (error) {
+          setToast?.(String(error?.message ?? error))
+        } finally {
+          setWorking(false)
+        }
+      }
+
+      const resetDownstream = async () => {
+        if (!(await requestConfirm({
+          title: '重置构思',
+          message: '会删除已有的设定、大纲、章节正文与状态（删除前自动创建项目快照）。确定继续？',
+          danger: true,
+          confirmLabel: '重置并删除下游',
+        }))) return
+        setResetBusy(true)
+        try {
+          const result = await run('premise-reset-downstream', {}, { silent: true, throwOnError: true })
+          setToast?.(`已重置构思，删除 ${result?.removedChapters ?? 0} 章及下游内容`)
+        } catch (error) {
+          setToast?.(String(error?.message ?? error))
+        } finally {
+          setResetBusy(false)
+        }
+      }
+
+      const readingCard = (label, value) => h('div', { className: 'nw-field', style: { marginBottom: '4px' } },
+        h('div', { className: 'nw-label' }, label),
+        h('div', { style: { whiteSpace: 'pre-wrap', lineHeight: 1.7 } }, value || '—'),
+      )
+
+      if (confirmed) {
+        return h('div', null,
+          h(StepIntro, {
+            eyebrow: '02 / 构思',
+            title: '故事核心已确认',
+            status: premise.status,
+            desc: '构思确认后锁定，不再编辑。要换方向请基于它新建一本书，或重置后删除已有的下游生成。',
+            hints: ['进入文风', '想换构思就新建一本书'],
+          }),
+          h('div', { className: 'nw-card' },
+            h('div', { className: 'nw-row' },
+              h('h3', { className: 'nw-h3' }, chosen?.title || '未命名'),
+              h('span', { className: 'nw-badge ok' }, '已确认'),
+              h('span', { className: 'nw-muted', style: { marginLeft: 'auto' } },
+                `${chosen?.length?.chapters || '—'} 章 · ${chosen?.length?.wordsPerChapter || '—'} 字/章`),
+            ),
+            readingCard('故事核心', chosen?.premise),
+            readingCard('主角', chosen?.protagonist),
+            h('div', { className: 'nw-actions', style: { marginTop: '10px' } },
+              h('button', { type: 'button', className: 'nw-btn primary', disabled: busy, onClick: () => goTo('style') }, '继续：设置文风'),
+            ),
+          ),
+          h('div', { className: 'nw-card' },
+            h('h3', { className: 'nw-h3' }, '换一个构思？'),
+            h('p', { className: 'nw-muted' }, '构思已锁定。可以基于它开一本新书（复制文风与写作要求，旧项目保留），或重置本项目：删除设定、大纲与正文后重新构思。'),
+            newBookParent
+              ? h('div', { className: 'nw-card', style: { marginTop: '6px', background: 'var(--dsw-alias-bg-layer-1)' } },
+                  h('div', { className: 'nw-muted', style: { marginBottom: '6px' } }, `目录：${newBookParent}`),
+                  h('input', {
+                    className: 'nw-input',
+                    placeholder: '新书书名（同时作为目录名）',
+                    value: newBookName,
+                    onChange: (event) => setNewBookName(event.target.value),
+                  }),
+                  h('div', { className: 'nw-actions' },
+                    h('button', { type: 'button', className: 'nw-btn primary', disabled: working || !newBookName.trim(), onClick: createNewBook }, '创建新书'),
+                    h('button', { type: 'button', className: 'nw-btn', onClick: () => setNewBookParent(null) }, '取消'),
+                  ),
+                )
+              : null,
+            h('div', { className: 'nw-actions' },
+              h('button', { type: 'button', className: 'nw-btn', disabled: busy || working, onClick: startNewBook }, '基于此新建一本书'),
+              h('button', { type: 'button', className: 'nw-btn danger', disabled: busy || resetBusy || working, onClick: resetDownstream }, resetBusy ? '重置中…' : '重置构思并删除下游'),
+            ),
+          ),
+        )
+      }
+
+      const referencePicker = h('div', { className: 'nw-field', style: { marginTop: '6px' } },
+        h('label', { className: 'nw-label' }, '参考已有资料（可选）'),
+        h('select', {
+          className: 'nw-input',
+          value: refId,
+          disabled: working,
+          onChange: (event) => setRefId(event.target.value),
+        },
+          h('option', { value: '' }, '不使用参考'),
+          (refs.sources ?? []).map((item) => h('option', { key: item.id, value: item.id }, `${item.title}（${item.kind}）`)),
+        ),
+      )
+
       return h('div', null,
         h(StepIntro, {
           eyebrow: '02 / 构思',
-          title: '先把故事的核心定下来',
+          title: '先写出故事核心',
           status: premise.status,
-          desc: '像聊天一样说要什么；AI 每轮给几个候选，继续提意见直到你确认一个。',
-          hints: ['说方向或直接开始聊', '继续提修改意见', '确认一个候选，进入文风'],
+          desc: '把脑子里的想法说出来，AI 整理成草稿填进下面；可以直接改，满意后确认。确认后锁定。',
+          hints: ['说想法或直接手写', '保留或撤销整理结果', '确认构思，进入文风'],
         }),
-        h(PremiseChat, { state, run, busy, setToast, chosen }),
-        candidates.length
-          ? h('div', null,
-              h('div', { className: 'nw-row', style: { marginTop: '4px' } },
-                h('h3', { className: 'nw-h3', style: { margin: 0 } }, `候选（${candidates.length}）`),
-                h('button', { type: 'button', className: 'nw-btn', onClick: () => setCompare((value) => !value) }, compare ? '列表视图' : '并排对比'),
-              ),
-              h('div', { style: compare ? { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(240px,1fr))', gap: '8px', marginTop: '8px' } : { display: 'grid', gap: '8px', marginTop: '8px' } },
-                candidates.map((candidate, index) => {
-                  const isChosen = chosen?.id === candidate.id
-                  const genre = Array.isArray(candidate.genre) ? candidate.genre.slice(0, 4) : []
-                  return h('div', { key: candidate.id, className: `nw-card nw-candidate${isChosen ? ' selected' : ''}`, style: { marginBottom: 0 } },
-                    h('div', { className: 'nw-row' },
-                      h('span', { className: 'nw-card-title' }, candidate.title || `候选 ${index + 1}`),
-                      isChosen ? h('span', { className: 'nw-badge ok' }, '当前已选') : null,
-                      h('span', { className: 'nw-muted', style: { marginLeft: 'auto', fontSize: '11px' } },
-                        `${candidate.length?.chapters ?? '—'} 章 · ${candidate.length?.wordsPerChapter ?? '—'} 字/章`),
-                    ),
-                    h('div', { className: 'nw-premise' }, candidate.premise || '（无构思内容）'),
-                    h('div', { className: 'nw-meta' },
-                      h('span', null, `主角：${candidate.protagonist || '—'}`),
-                      genre.map((tag) => h('span', { key: tag }, tag)),
-                    ),
-                    h('div', { className: 'nw-actions' },
-                      h('button', {
-                        type: 'button',
-                        className: 'nw-btn primary',
-                        disabled: busy || isChosen,
-                        onClick: () => run('premise-commit', { candidateId: candidate.id }, { toast: '已确认构思，下一步：文风' }),
-                      }, isChosen ? '已选用' : '确认选用这个构思'),
-                    ),
-                  )
-                }),
-              ),
-            )
-          : h(EmptyState, {
-              title: '还没有候选',
-              desc: '填一个方向，然后生成 3 个候选；也可以直接留空，让模型先给几个方向。',
+        h('div', { className: 'nw-card' },
+          h('div', { className: 'nw-row' },
+            h('h3', { className: 'nw-h3' }, '故事核心'),
+            h('span', { className: 'nw-badge' }, fields.premise || fields.title ? '草稿中' : '未开始'),
+          ),
+          h('div', { className: 'nw-field' },
+            h('label', { className: 'nw-label' }, '你脑子里现在有什么？（一句话也行）'),
+            h('div', { className: 'nw-actions', style: { marginTop: '4px' } },
+              h('input', {
+                className: 'nw-input',
+                style: { flex: 1 },
+                placeholder: '比如：一个查不出自己身份的捕快，在连环案里发现凶手是自己',
+                value: input,
+                disabled: working,
+                onChange: (event) => setInput(event.target.value),
+                onKeyDown: (event) => { if (event.key === 'Enter') send() },
+              }),
+              h('button', { type: 'button', className: 'nw-btn primary', disabled: working || busy || !input.trim(), onClick: send }, working ? '整理中…' : '整理成草稿'),
+            ),
+          ),
+          referencePicker,
+          h('div', { className: 'nw-grid-2' },
+            h('div', { className: 'nw-field' },
+              h('label', { className: 'nw-label' }, '书名'),
+              h('input', { className: 'nw-input', value: fields.title ?? '', disabled: working, onChange: (event) => update('title', event.target.value) }),
+            ),
+            h('div', { className: 'nw-field' },
+              h('label', { className: 'nw-label' }, '主角'),
+              h('input', { className: 'nw-input', value: fields.protagonist ?? '', disabled: working, onChange: (event) => update('protagonist', event.target.value) }),
+            ),
+          ),
+          h('div', { className: 'nw-field' },
+            h('label', { className: 'nw-label' }, '故事核心'),
+            h('textarea', {
+              className: 'nw-textarea',
+              style: { minHeight: '180px' },
+              value: fields.premise ?? '',
+              disabled: working,
+              onChange: (event) => update('premise', event.target.value),
             }),
-        chosen ? h(ChosenPremiseEditor, { state, chosen, run, busy, goTo }) : null,
-        h(DeconstructPanel, { state, run, busy, setDirection, setToast }),
-      )
-    }
-
-    function ChosenPremiseEditor({ state, chosen, run, busy, goTo }) {
-      const [fields, setFields] = useState(chosen)
-      useEffect(() => { setFields(chosen) }, [chosen?.id, state.premise?.updatedAt])
-      const update = (key, value) => setFields((prev) => ({ ...prev, [key]: value }))
-      const updateLength = (key, value) => setFields((prev) => ({ ...prev, length: { ...(prev.length ?? {}), [key]: Number(value) || 0 } }))
-      const dirty = JSON.stringify(fields) !== JSON.stringify(chosen)
-      return h('div', { className: 'nw-card' },
-        h('div', { className: 'nw-row' },
-          h('h3', { className: 'nw-h3' }, '已确认构思（可编辑）'),
-          h('span', { className: 'nw-badge ok' }, '已确认'),
-        ),
-        h('div', { className: 'nw-field' },
-          h('label', { className: 'nw-label' }, '标题'),
-          h('input', { className: 'nw-input', value: fields.title ?? '', disabled: busy, onChange: (e) => update('title', e.target.value) }),
-        ),
-        h('div', { className: 'nw-field' },
-          h('label', { className: 'nw-label' }, '故事核心'),
-          h('textarea', { className: 'nw-textarea', style: { minHeight: '140px' }, value: fields.premise ?? '', disabled: busy, onChange: (e) => update('premise', e.target.value) }),
-        ),
-        h('div', { className: 'nw-field' },
-          h('label', { className: 'nw-label' }, '主角'),
-          h('textarea', { className: 'nw-textarea', value: fields.protagonist ?? '', disabled: busy, onChange: (e) => update('protagonist', e.target.value) }),
-        ),
-        h('div', { className: 'nw-grid-2' },
-          h('div', { className: 'nw-field' },
-            h('label', { className: 'nw-label' }, '预计章节数'),
-            h('input', { className: 'nw-input', type: 'number', value: fields.length?.chapters ?? 0, disabled: busy, onChange: (e) => updateLength('chapters', e.target.value) }),
           ),
-          h('div', { className: 'nw-field' },
-            h('label', { className: 'nw-label' }, '单章字数'),
-            h('input', { className: 'nw-input', type: 'number', value: fields.length?.wordsPerChapter ?? 0, disabled: busy, onChange: (e) => updateLength('wordsPerChapter', e.target.value) }),
+          h('div', { className: 'nw-grid-2' },
+            h('div', { className: 'nw-field' },
+              h('label', { className: 'nw-label' }, '预计章节数'),
+              h('input', { className: 'nw-input', type: 'number', value: fields.length?.chapters ?? 0, disabled: working, onChange: (event) => updateLength('chapters', event.target.value) }),
+            ),
+            h('div', { className: 'nw-field' },
+              h('label', { className: 'nw-label' }, '单章字数'),
+              h('input', { className: 'nw-input', type: 'number', value: fields.length?.wordsPerChapter ?? 0, disabled: working, onChange: (event) => updateLength('wordsPerChapter', event.target.value) }),
+            ),
           ),
-        ),
-        h('div', { className: 'nw-actions' },
-          h('button', { type: 'button', className: 'nw-btn primary', disabled: busy || !dirty, onClick: () => run('premise-update', { fields }, { toast: '构思已更新' }) }, '保存构思修改'),
-          dirty ? h('span', { className: 'nw-muted', style: { alignSelf: 'center' } }, '有未保存修改') : null,
-          h('button', { type: 'button', className: 'nw-btn', disabled: busy, onClick: () => goTo('style') }, '继续：设置文风'),
+          pending
+            ? h('div', { className: 'nw-card', style: { background: 'var(--dsw-alias-bg-layer-1)' } },
+                h('div', { className: 'nw-eyebrow' }, '整理结果（保留或撤销）'),
+                h('div', { className: 'nw-grid-2' },
+                  h('div', null,
+                    h('div', { className: 'nw-label' }, '当前'),
+                    h('pre', { className: 'nw-pre', style: { maxHeight: '180px', whiteSpace: 'pre-wrap' } }, fields.premise || '（空）'),
+                  ),
+                  h('div', null,
+                    h('div', { className: 'nw-label' }, '整理后'),
+                    h('pre', { className: 'nw-pre', style: { maxHeight: '180px', whiteSpace: 'pre-wrap' } }, pending.draft.premise || '（空）'),
+                  ),
+                ),
+                h('div', { className: 'nw-actions' },
+                  h('button', {
+                    type: 'button',
+                    className: 'nw-btn primary',
+                    onClick: () => { applyDraft(pending.draft); setPending(null) },
+                  }, '保留整理结果'),
+                  h('button', {
+                    type: 'button',
+                    className: 'nw-btn',
+                    onClick: () => {
+                      setVersions((prev) => [...prev, { ...pending.draft, label: pending.draft.title || `写法 ${prev.length + 1}` }])
+                      setPending(null)
+                    },
+                  }, '存为写法'),
+                  h('button', { type: 'button', className: 'nw-btn ghost', onClick: () => setPending(null) }, '撤销'),
+                ),
+              )
+            : null,
+          versions.length
+            ? h('div', { className: 'nw-row', style: { marginTop: '8px', flexWrap: 'wrap', gap: '6px' } },
+                h('span', { className: 'nw-muted' }, '写法：'),
+                versions.map((version, index) => h('button', {
+                  key: `version-${index}`,
+                  type: 'button',
+                  className: 'nw-btn',
+                  disabled: working,
+                  onClick: () => { applyDraft(version); setToast?.('已切换到这个写法') },
+                }, version.label || `写法 ${index + 1}`)),
+              )
+            : null,
+          h('div', { className: 'nw-actions', style: { marginTop: '10px' } },
+            h('button', { type: 'button', className: 'nw-btn', disabled: working || busy, onClick: rephrase }, '换几个写法'),
+            h('button', { type: 'button', className: 'nw-btn primary', disabled: working || busy || !String(fields.premise ?? '').trim(), onClick: confirm }, '就这个构思'),
+          ),
         ),
       )
     }

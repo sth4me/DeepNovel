@@ -37,14 +37,21 @@ setNovelWriter(service)
 const project = await mkdtemp(join(tmpdir(), 'deepnovel-crud-project-'))
 await service.initProject(project, { title: 'CRUD 测试' })
 
-// 构思 update/delete
+// 构思 update/delete：确认后锁定，update 应被拒绝
 await service.writeJson(project, 'story/premise.json', {
   status: 'confirmed',
   chosen: { id: 'p1', title: '旧标题', premise: '旧构思', genre: ['武侠'], protagonist: '主角', length: { chapters: 10, wordsPerChapter: 3000 } },
 })
-const updated = await service.updatePremise(project, { title: '新标题', genre: ['武侠', '悬疑'] })
-assert.equal(updated.chosen.title, '新标题')
-assert.deepEqual(updated.chosen.genre, ['武侠', '悬疑'])
+await assert.rejects(
+  () => service.updatePremise(project, { title: '新标题', genre: ['武侠', '悬疑'] }),
+  /构思已确认/,
+  '确认后的构思不允许直接修改',
+)
+const draftCommitted = await service.commitPremiseDraft(project, {
+  fields: { title: '新标题', premise: '新构思', genre: ['武侠', '悬疑'], protagonist: '主角', length: { chapters: 10, wordsPerChapter: 3000 } },
+})
+assert.equal(draftCommitted.chosen.title, '新标题')
+assert.deepEqual(draftCommitted.chosen.genre, ['武侠', '悬疑'])
 await service.deletePremise(project)
 assert.equal(await service.readJson(project, 'story/premise.json').catch(() => null), null, '构思应被删除')
 
