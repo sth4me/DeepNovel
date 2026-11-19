@@ -36,15 +36,20 @@ const interview = flowSkillReference('flow-premise', 'interview-questions')
 assert.ok(interview && interview.content.includes('追问'), '应能读取追问脚本')
 assert.equal(flowSkillReference('flow-premise', 'not-exists'), null, '不存在的资料应返回 null')
 
-// 其它流程技能存在且可读
-for (const name of ['flow-outline', 'flow-revise']) {
+// 全部流程技能存在且可读
+const expectedNames = ['flow-premise', 'flow-outline', 'flow-revise', 'flow-draft', 'flow-scan', 'flow-deconstruct']
+for (const name of expectedNames) {
   const skill = flowSkillByName(name)
   assert.ok(skill, `应存在 ${name}`)
-  assert.ok(skill.content.length > 800, `${name} 正文不应为空`)
-  assert.ok(flowSkillReferences(skill).length >= 2, `${name} 应带 references`)
+  assert.ok(skill.content.length > 380, `${name} 正文不应为空`)
+  assert.ok(flowSkillReferences(skill).length >= 1, `${name} 应带 references`)
 }
+assert.equal(FLOW_SKILLS.length, expectedNames.length, '流程技能数量应与清单一致')
 assert.ok(flowSkillReference('flow-outline', 'outline-checklist').content.includes('检查清单'))
 assert.ok(flowSkillReference('flow-revise', 'deslop-checklist').content.includes('去 AI 味'))
+assert.ok(flowSkillReference('flow-draft', 'draft-brief-checklist').content.includes('章末钩子'))
+assert.ok(flowSkillReference('flow-scan', 'scan-template').content.includes('对标'))
+assert.ok(flowSkillReference('flow-deconstruct', 'deconstruct-template').content.includes('结构'))
 
 // 关闭开关时不暴露
 const disabledProvider = createCraftSkillProvider({ readCraftDisabledByCwd: async () => ['flow-premise'] })

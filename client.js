@@ -8527,6 +8527,22 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
           h('div', { className: 'nw-row' },
             h('h3', { className: 'nw-h3' }, '故事核心'),
             h('span', { className: 'nw-badge' }, fields.premise || fields.title ? '草稿中' : '未开始'),
+            (() => {
+              const checks = [
+                { key: '书名', done: Boolean(String(fields.title ?? '').trim()) },
+                { key: '主角', done: Boolean(String(fields.protagonist ?? '').trim()) },
+                { key: '故事核心', done: Boolean(String(fields.premise ?? '').trim()) },
+                { key: '篇幅', done: Number(fields.length?.chapters) > 0 && Number(fields.length?.wordsPerChapter) > 0 },
+              ]
+              const done = checks.filter((item) => item.done).length
+              const missing = checks.filter((item) => !item.done).map((item) => item.key)
+              return h('div', { className: 'nw-row', style: { gap: '6px', marginLeft: '4px' } },
+                h('span', { className: 'nw-muted', style: { fontSize: '11px' } }, `要素 ${done}/${checks.length}`),
+                missing.length
+                  ? h('span', { className: 'nw-muted', style: { fontSize: '11px' } }, `缺：${missing.join('、')}`)
+                  : h('span', { className: 'nw-badge ok', style: { fontSize: '10px' } }, '齐全'),
+              )
+            })(),
             h('button', {
               type: 'button',
               className: 'nw-btn ghost',

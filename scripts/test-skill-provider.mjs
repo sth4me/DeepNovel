@@ -328,7 +328,7 @@ assert.equal((await provider.list({ cwd: project })).some((candidate) => candida
 await service.writeJson(project, 'story/project.json', { schemaVersion: 1, title: 't', craftDisabled: [] })
 // skills-list 内置项：14 个、不可删、含 tags
 const builtinList = (await service.listSkills(project)).skills.filter((skill) => skill.scope === 'builtin')
-assert.equal(builtinList.length, CRAFT_CARDS.length + BUILTIN_REFERENCE_SKILLS.length - 2, '项目/全局各覆盖一个内置（craft-scene/craft-dialogue）')
+assert.equal(builtinList.length, CRAFT_CARDS.length + BUILTIN_REFERENCE_SKILLS.length + FLOW_SKILLS.length - 2, '项目/全局各覆盖一个内置（craft-scene/craft-dialogue）')
 assert.ok(builtinList.every((skill) => skill.canDelete === false))
 assert.ok(builtinList.find((skill) => skill.name === 'ref-quality').tags.length > 0)
 // 导入技能 toggle 仍报错

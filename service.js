@@ -6,6 +6,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { deflateRawSync } from 'node:zlib'
 import { CRAFT_CARDS } from './craft.js'
+import { FLOW_SKILLS, flowSkillReferences } from './flow-skills.js'
 import { BUILTIN_REFERENCE_SKILLS } from './builtin-skills.js'
 import {
   craftCardIdFromSkill,
@@ -5501,6 +5502,7 @@ export class NovelWriterService {
     const builtinNames = new Set([
       ...CRAFT_CARDS.map((card) => craftSkillName(card.id)),
       ...BUILTIN_REFERENCE_SKILLS.map((skill) => skill.name),
+      ...FLOW_SKILLS.map((skill) => skill.name),
     ])
     const merged = new Map()
     for (const card of CRAFT_CARDS) {
@@ -5529,6 +5531,21 @@ export class NovelWriterService {
         tasks: [],
       })
     }
+    for (const skill of FLOW_SKILLS) {
+      merged.set(skill.name, {
+        name: skill.name,
+        description: skill.description,
+        source: 'builtin',
+        scope: 'builtin',
+        enabled: !builtinSkillDisabled(disabled, skill.name),
+        canDelete: false,
+        overridesBuiltin: false,
+        tags: skill.tags ?? [],
+        tasks: skill.tasks ?? [],
+        flow: true,
+        references: flowSkillReferences(skill),
+      })
+    }
     for (const skill of imported) {
       merged.set(skill.name, {
         name: skill.name,
@@ -5554,7 +5571,8 @@ export class NovelWriterService {
     const cardId = craftCardIdFromSkill(name)
     const isCraftCard = Boolean(cardId) && CRAFT_CARDS.some((card) => card.id === cardId)
     const isRefSkill = BUILTIN_REFERENCE_SKILLS.some((skill) => skill.name === name)
-    if (!isCraftCard && !isRefSkill) {
+    const isFlowSkill = FLOW_SKILLS.some((skill) => skill.name === name)
+    if (!isCraftCard && !isRefSkill && !isFlowSkill) {
       throw new Error('导入技能不支持开关；如需移除请删除')
     }
     const project = await this.readJson(agent, this.marker)
