@@ -2993,6 +2993,19 @@ export class NovelWriterService {
         wordsPerChapter: Number(source.length?.wordsPerChapter ?? 0) || 0,
       },
       referenceId: options.referenceId == null ? null : String(options.referenceId),
+      versions: Array.isArray(options.versions)
+        ? options.versions.slice(0, 6).map((version) => ({
+            title: String(version?.title ?? ''),
+            premise: String(version?.premise ?? ''),
+            protagonist: String(version?.protagonist ?? ''),
+            genre: Array.isArray(version?.genre) ? version.genre.map(String).filter(Boolean) : [],
+            length: {
+              chapters: Number(version?.length?.chapters ?? 0) || 0,
+              wordsPerChapter: Number(version?.length?.wordsPerChapter ?? 0) || 0,
+            },
+            label: String(version?.label ?? ''),
+          }))
+        : [],
       pending: options.pending && typeof options.pending === 'object'
         ? {
             title: String(options.pending.title ?? ''),

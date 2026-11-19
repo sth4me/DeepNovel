@@ -8258,7 +8258,7 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
       const [pending, setPending] = useState(() => (savedDraft?.pending && typeof savedDraft.pending === 'object'
         ? { draft: savedDraft.pending, input: '' }
         : null))
-      const [versions, setVersions] = useState([])
+      const [versions, setVersions] = useState(() => (Array.isArray(savedDraft?.versions) ? savedDraft.versions : []))
       const [refs, setRefs] = useState({ sources: [] })
       const [refId, setRefId] = useState(() => savedDraft?.referenceId ?? '')
       const [newBookParent, setNewBookParent] = useState(null)
@@ -8297,10 +8297,11 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
             fields,
             referenceId: refId || null,
             pending: pending?.draft ?? null,
+            versions,
           }).catch(() => {})
         }, 800)
         return () => clearTimeout(timer)
-      }, [confirmed, state.projectRoot, fields, refId, pending])
+      }, [confirmed, state.projectRoot, fields, refId, pending, versions])
 
       useEffect(() => {
         if (confirmed || !state.projectRoot) return undefined

@@ -1091,6 +1091,7 @@ export function apply(ctx) {
           fields: params.fields,
           referenceId: params.referenceId,
           pending: params.pending,
+          versions: params.versions,
         })
       case 'premise-confirm-draft':
         return service.commitPremiseDraft(agent, { fields: params.fields })
