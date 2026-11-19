@@ -13,11 +13,11 @@ const { FLOW_SKILLS, flowSkillByName, flowSkillReferences, flowSkillReference } 
 
 const provider = createCraftSkillProvider({ readCraftDisabledByCwd: async () => [] })
 const listed = await provider.list({ cwd: project })
-const storyOpen = listed.find((item) => item.name === 'story-open')
-assert.ok(storyOpen, 'provider 应列出 story-open')
+const storyOpen = listed.find((item) => item.name === 'flow-premise')
+assert.ok(storyOpen, 'provider 应列出 flow-premise')
 assert.equal(storyOpen.source, 'builtin')
 assert.ok(Array.isArray(storyOpen.metadata.references) && storyOpen.metadata.references.length >= 3, '应暴露 references 目录')
-assert.ok(isBuiltinSkillName('story-open'), '流程技能应视为内置技能')
+assert.ok(isBuiltinSkillName('flow-premise'), '流程技能应视为内置技能')
 
 const detail = await provider.get(storyOpen)
 assert.ok(detail, 'provider 应能取到流程技能正文')
@@ -25,21 +25,31 @@ assert.match(detail.content, /Phase 1/)
 assert.match(detail.content, /novel_skill/)
 assert.ok(detail.content.length > 1500, '正文应有足够内容')
 
-const references = flowSkillReferences(flowSkillByName('story-open'))
+const references = flowSkillReferences(flowSkillByName('flow-premise'))
 assert.deepEqual(references.map((item) => item.name).sort(), [
   'genre-map',
   'hook-and-pacing',
   'interview-questions',
   'premise-checklist',
 ])
-const interview = flowSkillReference('story-open', 'interview-questions')
+const interview = flowSkillReference('flow-premise', 'interview-questions')
 assert.ok(interview && interview.content.includes('追问'), '应能读取追问脚本')
-assert.equal(flowSkillReference('story-open', 'not-exists'), null, '不存在的资料应返回 null')
+assert.equal(flowSkillReference('flow-premise', 'not-exists'), null, '不存在的资料应返回 null')
+
+// 其它流程技能存在且可读
+for (const name of ['flow-outline', 'flow-revise']) {
+  const skill = flowSkillByName(name)
+  assert.ok(skill, `应存在 ${name}`)
+  assert.ok(skill.content.length > 800, `${name} 正文不应为空`)
+  assert.ok(flowSkillReferences(skill).length >= 2, `${name} 应带 references`)
+}
+assert.ok(flowSkillReference('flow-outline', 'outline-checklist').content.includes('检查清单'))
+assert.ok(flowSkillReference('flow-revise', 'deslop-checklist').content.includes('去 AI 味'))
 
 // 关闭开关时不暴露
-const disabledProvider = createCraftSkillProvider({ readCraftDisabledByCwd: async () => ['story-open'] })
+const disabledProvider = createCraftSkillProvider({ readCraftDisabledByCwd: async () => ['flow-premise'] })
 const listedDisabled = await disabledProvider.list({ cwd: project })
-assert.ok(!listedDisabled.some((item) => item.name === 'story-open'), '禁用后不应列出')
+assert.ok(!listedDisabled.some((item) => item.name === 'flow-premise'), '禁用后不应列出')
 
 // 非写作项目不暴露技能
 const plain = await mkdtemp(join(tmpdir(), 'deepnovel-flow-plain-'))

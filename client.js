@@ -8527,6 +8527,27 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
           h('div', { className: 'nw-row' },
             h('h3', { className: 'nw-h3' }, '故事核心'),
             h('span', { className: 'nw-badge' }, fields.premise || fields.title ? '草稿中' : '未开始'),
+            h('button', {
+              type: 'button',
+              className: 'nw-btn ghost',
+              style: { marginLeft: 'auto' },
+              disabled: working || busy || !state.projectRoot,
+              title: '打开对话，由助手按构思访谈流程逐项问你（先问类型/对标/优势）',
+              onClick: async () => {
+                const prompt = [
+                  '用 flow-premise 引导我开书：先问我类型、想对标的作品、我的优势三个问题；',
+                  '然后逐项问全题材、目标读者、主角、核心冲突、世界观与篇幅，我没回答的不要编；',
+                  '要素齐了再帮我整理成构思草稿，等我确认后再落盘。',
+                  `项目根目录：${state.projectRoot}`,
+                ].join('\n')
+                try {
+                  await openWritingConversation({ prompt, projectRoot: state.projectRoot })
+                  setToast?.('已在对话中按构思流程问你')
+                } catch (error) {
+                  setToast?.(`打开对话失败：${String(error?.message ?? error)}`)
+                }
+              },
+            }, '让助手按流程问我'),
           ),
           h('div', { className: 'nw-field' },
             h('label', { className: 'nw-label' }, '你脑子里现在有什么？（一句话也行）'),

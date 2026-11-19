@@ -166,6 +166,13 @@ export function apply(ctx) {
   })
 
   ctx.systemPrompt.section({
+    name: 'deepnovel:flow-skills',
+    order: 10110,
+    text: () =>
+      '流程技能（按阶段加载，硬提示）：构思阶段先加载 flow-premise——先问清类型/对标/优势，再逐项问全题材、读者、主角、冲突、世界观、篇幅，要素齐了才整理构思并落盘；大纲阶段用 flow-outline——先定本卷目标与离卷条件，再生成章纲，最后按检查清单验一遍；修订/去 AI 味用 flow-revise——先判断问题类型（事实/逻辑/文风/结构），再做最小改动并给 diff。用 skill 工具按技能名加载正文；需要追问脚本、类型地图、检查清单等深入内容时，用 novel_skill action=reference 按需读取，不要一次全部读完。用户只是问技法、或当前不是写作项目时，不要加载流程技能。',
+  })
+
+  ctx.systemPrompt.section({
     name: 'deepnovel:interaction-rhythm',
     order: 10090,
     text: () =>

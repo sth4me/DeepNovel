@@ -1,8 +1,9 @@
 ## Unreleased
 
-- **流程型内置技能（第一阶段）**：新增 `flow-skills.js`，内置 `story-open` 长篇开书教练技能——包含选题访谈（类型/对标/优势三问）、核心设定表（必填项与判定标准）、阶段门（要素齐才进大纲）、与 `novel_premise` / `novel_outline` 工具绑定，以及 4 篇按需读取的 references（追问脚本、类型地图、开篇与追读节奏、要素判定与反例）。
+- **流程型内置技能**：新增 `flow-skills.js`，按阶段内置三个流程技能——`flow-premise`（构思访谈：类型/对标/优势三问 → 核心设定表 → 要素齐再落盘，4 篇 references）、`flow-outline`（大纲：卷目标与离卷条件 → 章纲 → 检查清单，2 篇 references）、`flow-revise`（修订与去 AI 味：先判断问题类型 → 最小改动 → 检查清单，2 篇 references）。
 - **技能机制扩展**：内置技能 provider 现在同时 exposes 技法卡、参考库与流程技能（flow rank 580，带 `references` 目录元信息）；流程技能同样受项目禁用开关控制。
 - **新工具 `novel_skill`**：`action=list` 列流程技能，`action=references` 列深入资料，`action=reference` 按需读取单篇（上限 20000 字符），用于渐进披露，避免一次性注入大段提示词。
+- **接入各步骤**：对话系统提示新增 `deepnovel:flow-skills` 段落，按构思/大纲/修订阶段提示加载对应流程技能；构思与大/章纲阶段提示词各加一行流程技能指引；构思页新增「让助手按流程问我」，一键打开对话并让助手按 `flow-premise` 逐项提问。
 - 新增 `test-flow-skills`；`test-skill-provider` 更新内置技能数量与 rank 断言。
 
 
