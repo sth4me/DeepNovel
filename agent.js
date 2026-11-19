@@ -1,5 +1,6 @@
 import { getNovelLocks, getNovelWriter } from './runtime.js'
 import { CRAFT_AGENT_HINT } from './templates.js'
+import { FLOW_SKILLS, flowSkillByName, flowSkillReferences, flowSkillReference } from './flow-skills.js'
 
 export const inject = ['tools', 'systemPrompt']
 
@@ -293,6 +294,49 @@ export function apply(ctx) {
     output: jsonOutput,
     async execute(args, exec) {
       return getNovelWriter().initProject(exec.agent, { title: args?.title, language: args?.language })
+    },
+  })
+
+  registerTool(ctx, {
+    name: 'novel_skill',
+    description: '流程型技能（开书/构思等分阶段教练）。action=list 列出可用流程技能；action=references 列出某个技能的深入资料目录；action=reference 按需读取某一篇资料（不要一次全部读完）。技能正文优先用 skill 工具加载，本工具用于补充追问脚本、类型地图、检查清单等深入内容。',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['list', 'references', 'reference'] },
+        skill: { type: 'string', description: '技能名，如 story-open' },
+        name: { type: 'string', description: 'reference 名，如 interview-questions' },
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
+    output: jsonOutput,
+    async execute(args) {
+      if (args?.action === 'references') {
+        const skill = flowSkillByName(String(args?.skill ?? ''))
+        if (!skill) throw new Error(`没有这个流程技能：${args?.skill ?? ''}`)
+        return { skill: skill.name, description: skill.description, references: flowSkillReferences(skill) }
+      }
+      if (args?.action === 'reference') {
+        const reference = flowSkillReference(String(args?.skill ?? ''), String(args?.name ?? ''))
+        if (!reference) throw new Error(`找不到技能资料：${args?.skill ?? ''}/${args?.name ?? ''}`)
+        const limit = 20000
+        return {
+          skill: reference.skill,
+          name: reference.name,
+          title: reference.title,
+          content: reference.content.slice(0, limit),
+          truncated: reference.content.length > limit,
+        }
+      }
+      return {
+        skills: FLOW_SKILLS.map((skill) => ({
+          name: skill.name,
+          description: skill.description,
+          tags: skill.tags ?? [],
+          references: flowSkillReferences(skill).map((item) => item.name),
+        })),
+      }
     },
   })
 

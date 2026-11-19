@@ -10,6 +10,7 @@ import { copyFile, cp, mkdir, readdir, readFile, rm, stat, unlink } from 'node:f
 import { homedir } from 'node:os'
 import { basename, join, resolve, sep } from 'node:path'
 import { BUILTIN_REFERENCE_SKILLS } from './builtin-skills.js'
+import { FLOW_SKILLS, flowSkillBody, flowSkillByName, flowSkillReferences } from './flow-skills.js'
 import { CRAFT_CARDS } from './craft.js'
 
 export const CRAFT_SKILL_PREFIX = 'craft-'
@@ -68,7 +69,8 @@ export const BUILTIN_REFERENCE_PREFIX = 'ref-'
 /** 内置技能名：craft-*（技法卡）或 ref-*（参考库）。 */
 export function isBuiltinSkillName(name) {
   const text = String(name ?? '')
-  return text.startsWith(CRAFT_SKILL_PREFIX) || text.startsWith(BUILTIN_REFERENCE_PREFIX)
+  if (text.startsWith(CRAFT_SKILL_PREFIX) || text.startsWith(BUILTIN_REFERENCE_PREFIX)) return true
+  return flowSkillByName(text) !== null
 }
 
 /** 内置技能正文（参考库）。 */
@@ -134,6 +136,18 @@ export function createCraftSkillProvider(service, options = {}) {
           metadata: { tags: skill.tags ?? [], source: 'builtin', builtinId: skill.name },
         })
       }
+      for (const skill of FLOW_SKILLS) {
+        if (builtinSkillDisabled(disabled, skill.name)) continue
+        candidates.push({
+          name: skill.name,
+          description: skill.description,
+          invocation: { modelInvocable: true, userInvocable: true },
+          rank: 580,
+          source: 'builtin',
+          provider: providerName,
+          metadata: { tags: skill.tags ?? [], tasks: skill.tasks ?? [], source: 'builtin', flowSkill: true, references: flowSkillReferences(skill) },
+        })
+      }
       const imported = await scanImportedSkills(allSkillRoots(cwd))
       for (const skill of imported) {
         candidates.push({
@@ -165,6 +179,24 @@ export function createCraftSkillProvider(service, options = {}) {
           provider: providerName,
           content: parsed.content,
           metadata: { source: 'imported', scope: candidate?.scope ?? candidate?.metadata?.scope ?? 'project', path: locatorPath },
+        }
+      }
+      const flowSkill = flowSkillByName(candidate?.name ?? '')
+      if (flowSkill) {
+        return {
+          name: flowSkill.name,
+          description: flowSkill.description,
+          invocation: candidate.invocation ?? { modelInvocable: true, userInvocable: true },
+          source: 'builtin',
+          provider: providerName,
+          content: flowSkillBody(flowSkill),
+          metadata: {
+            tags: flowSkill.tags ?? [],
+            tasks: flowSkill.tasks ?? [],
+            source: 'builtin',
+            flowSkill: true,
+            references: flowSkillReferences(flowSkill),
+          },
         }
       }
       const refSkill = BUILTIN_REFERENCE_SKILLS.find((item) => item.name === candidate?.name)

@@ -1,0 +1,51 @@
+// 流程型技能：provider 暴露、正文与 references 可读、可开关。
+import assert from 'node:assert/strict'
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const project = await mkdtemp(join(tmpdir(), 'deepnovel-flow-skill-'))
+await mkdir(join(project, 'story'), { recursive: true })
+await writeFile(join(project, 'story', 'project.json'), JSON.stringify({ title: '技能测试', initializedAt: new Date().toISOString() }), 'utf8')
+
+const { createCraftSkillProvider, isBuiltinSkillName } = await import('../skills.js')
+const { FLOW_SKILLS, flowSkillByName, flowSkillReferences, flowSkillReference } = await import('../flow-skills.js')
+
+const provider = createCraftSkillProvider({ readCraftDisabledByCwd: async () => [] })
+const listed = await provider.list({ cwd: project })
+const storyOpen = listed.find((item) => item.name === 'story-open')
+assert.ok(storyOpen, 'provider 应列出 story-open')
+assert.equal(storyOpen.source, 'builtin')
+assert.ok(Array.isArray(storyOpen.metadata.references) && storyOpen.metadata.references.length >= 3, '应暴露 references 目录')
+assert.ok(isBuiltinSkillName('story-open'), '流程技能应视为内置技能')
+
+const detail = await provider.get(storyOpen)
+assert.ok(detail, 'provider 应能取到流程技能正文')
+assert.match(detail.content, /Phase 1/)
+assert.match(detail.content, /novel_skill/)
+assert.ok(detail.content.length > 1500, '正文应有足够内容')
+
+const references = flowSkillReferences(flowSkillByName('story-open'))
+assert.deepEqual(references.map((item) => item.name).sort(), [
+  'genre-map',
+  'hook-and-pacing',
+  'interview-questions',
+  'premise-checklist',
+])
+const interview = flowSkillReference('story-open', 'interview-questions')
+assert.ok(interview && interview.content.includes('追问'), '应能读取追问脚本')
+assert.equal(flowSkillReference('story-open', 'not-exists'), null, '不存在的资料应返回 null')
+
+// 关闭开关时不暴露
+const disabledProvider = createCraftSkillProvider({ readCraftDisabledByCwd: async () => ['story-open'] })
+const listedDisabled = await disabledProvider.list({ cwd: project })
+assert.ok(!listedDisabled.some((item) => item.name === 'story-open'), '禁用后不应列出')
+
+// 非写作项目不暴露技能
+const plain = await mkdtemp(join(tmpdir(), 'deepnovel-flow-plain-'))
+const plainListed = await provider.list({ cwd: plain })
+assert.equal(plainListed.length, 0, '非写作项目不应暴露技能')
+
+await rm(project, { recursive: true, force: true })
+await rm(plain, { recursive: true, force: true })
+console.log('flow skill tests passed')
