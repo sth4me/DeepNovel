@@ -3922,7 +3922,7 @@ window.__ModuleLoader__.load({
         tree,
         h('div', { style: { flex: 1, minWidth: 0 } },
           h(ChaptersWorkbench, {
-            state, root, run, busy, setToast, focusChapter,
+            state, root, run, busy, running, setToast, focusChapter,
             onSelectChapter,
             runIssueAction,
             showIssuesModal,
@@ -4035,8 +4035,11 @@ window.__ModuleLoader__.load({
       )
     }
 
-function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onOpenOutline, onSelectChapter, runIssueAction, showIssuesModal, onEditVolumeGoal }) {
+function ChaptersWorkbench({ state, root, run, busy, running, setToast, focusChapter, onOpenOutline, onSelectChapter, runIssueAction, showIssuesModal, onEditVolumeGoal }) {
       const lockMsg = (action, params) => lockBlockedMessage(action, params, state)
+      const resourceRunning = (resource) => Boolean(resource && running && running[resource])
+      const chapterBusy = (number) => resourceRunning(`chapter:${Number(number)}`)
+      const outlineBusy = resourceRunning('outline')
       const allChapters = state.chapters ?? []
       const volumes = state.volumes ?? []
       const [volumeFilter, setVolumeFilter] = useState('all')
@@ -4641,7 +4644,7 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
             h('button', {
               type: 'button',
               className: 'nw-btn',
-              disabled: busy || Boolean(lockMsg('outline-generate', { count: 3 })),
+              disabled: outlineBusy || Boolean(lockMsg('outline-generate', { count: 3 })),
               title: '在现有章纲之后再生成 3 章',
               onClick: async () => {
                 const result = await run('outline-generate', { count: 3, volumeId }, { silent: true })
@@ -4652,7 +4655,7 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
             h('button', {
               type: 'button',
               className: 'nw-btn',
-              disabled: busy || !Number.isFinite(Number(selected)) || Boolean(lockMsg('outline-generate', { fromChapter: selected, toChapter: selected })),
+              disabled: outlineBusy || !Number.isFinite(Number(selected)) || Boolean(lockMsg('outline-generate', { fromChapter: selected, toChapter: selected })),
               title: '按现有要求重写本章章纲（会覆盖并重置为待确认）',
               onClick: async () => {
                 const result = await run('outline-generate', { fromChapter: selected, toChapter: selected, regenerate: true, volumeId }, { silent: true })
@@ -4919,11 +4922,11 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
                       title: lockMsg('chapter-approve', { number: selected }) ?? '按当前正文重新生成摘要与状态（编辑后建议点一次）',
                       onClick: () => act('chapter-approve', { number: selected }),
                     }, '更新摘要/状态') : null,
-                    h(PrewriteButton, { number: selected, root, act, busy }),
+                    h(PrewriteButton, { number: selected, root, act, busy: chapterBusy(selected) }),
                     h('button', {
                       type: 'button',
                       className: hasDraft ? 'nw-btn' : 'nw-btn primary',
-                      disabled: busy || detailLoading || detail?.chapter?.status !== 'confirmed' || Boolean(lockMsg('chapter-draft', { number: selected })),
+                      disabled: chapterBusy(selected) || detailLoading || detail?.chapter?.status !== 'confirmed' || Boolean(lockMsg('chapter-draft', { number: selected })),
                       title: (lockMsg('chapter-draft', { number: selected }) ?? (detail?.chapter?.status !== 'confirmed' ? '本章章纲尚未确认' : (hasDraft ? '按当前章纲重新生成草稿' : '生成本章草稿'))) + (missingPrereq.length ? `；前置未完成：${missingPrereq.join('、')}（仍可生成，但上下文会更弱）` : ''),
                       onClick: async () => {
                         const result = await act('chapter-draft', { number: selected, instruction: instruction || undefined })
