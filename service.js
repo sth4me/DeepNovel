@@ -3131,12 +3131,15 @@ export class NovelWriterService {
       },
       createdAt: now(),
     }
+    const draftHistory = Array.isArray(previous?.draftHistory) ? previous.draftHistory.slice(-4) : []
+    const previousDraft = previous?.draft && typeof previous.draft === 'object' ? previous.draft : null
     const next = {
       ...(previous ?? { candidates: [] }),
       status: 'confirmed',
       candidates: Array.isArray(previous?.candidates) ? previous.candidates : [],
       chosen,
       draft: null,
+      draftHistory: previousDraft ? [...draftHistory, { ...previousDraft, archivedAt: now() }] : draftHistory,
       chosenHash: this.hashInputs(chosen),
       confirmedAt: now(),
       updatedAt: now(),

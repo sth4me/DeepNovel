@@ -8396,16 +8396,35 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
               wordsPerChapter: Number(chosen.length?.wordsPerChapter ?? 2500) || 2500,
             },
           })
+          setInterviewDone(true)
         } else if (lastConfirmedRef.current && !confirmed && !chosen) {
-          // 从“已确认”被重置回草稿：清空本地草稿
-          setFields({ title: '', premise: '', protagonist: '', reader: '', conflict: '', genre: [], length: { chapters: 12, wordsPerChapter: 2500 } })
-          setPending(null)
-          setVersions([])
-          setRefId('')
-          setAnswers({})
-          setInterviewIndex(0)
-          setInterviewDone(false)
-          setInterviewInput('')
+          // 从“已确认”回到未确认：有草稿（撤销确认）就恢复草稿，没有草稿（真重置）才清空
+          if (savedDraft) {
+            setFields({
+              title: savedDraft.title ?? '',
+              premise: savedDraft.premise ?? '',
+              protagonist: savedDraft.protagonist ?? '',
+              reader: savedDraft.reader ?? '',
+              conflict: savedDraft.conflict ?? '',
+              genre: Array.isArray(savedDraft.genre) ? savedDraft.genre : [],
+              length: {
+                chapters: Number(savedDraft.length?.chapters ?? 12) || 12,
+                wordsPerChapter: Number(savedDraft.length?.wordsPerChapter ?? 2500) || 2500,
+              },
+            })
+            setAnswers(savedDraft.answers && typeof savedDraft.answers === 'object' ? savedDraft.answers : {})
+            setInterviewIndex(Number(savedDraft.interviewIndex ?? 0) || 0)
+            setInterviewDone(savedDraft.interviewDone === true)
+          } else {
+            setFields({ title: '', premise: '', protagonist: '', reader: '', conflict: '', genre: [], length: { chapters: 12, wordsPerChapter: 2500 } })
+            setPending(null)
+            setVersions([])
+            setRefId('')
+            setAnswers({})
+            setInterviewIndex(0)
+            setInterviewDone(false)
+            setInterviewInput('')
+          }
         }
         lastConfirmedRef.current = confirmed
       }, [confirmed, chosenId])
@@ -8666,6 +8685,17 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
               onClick: () => setInterviewDone(true),
             }, '跳过访谈，直接手写'),
           ),
+          h('div', { style: { display: 'flex', gap: '4px', flexWrap: 'wrap', marginTop: '8px' } },
+            questions.map((item, itemIndex) => h('button', {
+              key: item.key,
+              type: 'button',
+              className: answers[item.key] ? 'nw-btn primary' : 'nw-btn ghost',
+              style: { minWidth: '30px', padding: '2px 6px', fontSize: '11px' },
+              title: item.label,
+              disabled: working,
+              onClick: () => { setInterviewIndex(itemIndex); setInterviewInput('') },
+            }, String(itemIndex + 1))),
+          ),
           h('div', { className: 'nw-eyebrow', style: { marginTop: '6px' } }, `第 ${index + 1} 问 · ${question.label}${question.required ? ' *' : ''}`),
           h('div', { style: { fontSize: '15px', lineHeight: 1.7, margin: '4px 0 8px' } }, question.question),
           Array.isArray(question.options) && question.options.length
@@ -8684,7 +8714,7 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
             h('input', {
               className: 'nw-input',
               placeholder: question.placeholder || '也可以直接说你的想法',
-              value: interviewInput,
+              value: interviewInput || currentValue,
               disabled: working,
               onChange: (event) => setInterviewInput(event.target.value),
               onKeyDown: (event) => { if (event.key === 'Enter') answerCurrent(interviewInput || currentValue) },
@@ -8696,6 +8726,16 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
               onClick: () => answerCurrent(interviewInput || currentValue),
             }, '下一个'),
           ),
+          Object.keys(answers).length
+            ? h('div', { className: 'nw-muted', style: { marginTop: '10px', display: 'grid', gap: '2px', fontSize: '11.5px' } },
+                Object.entries(answers).map(([key, value]) => {
+                  const item = questions.find((q) => q.key === key)
+                  const itemIndex = questions.findIndex((q) => q.key === key)
+                  return h('div', { key, style: { cursor: 'pointer' }, onClick: () => { setInterviewIndex(itemIndex); setInterviewInput('') } },
+                    `${item?.label ?? key}：${String(value).slice(0, 60)}${String(value).length > 60 ? '…' : ''}`)
+                }),
+              )
+            : null,
           h('div', { className: 'nw-actions', style: { marginTop: '10px' } },
             h('button', { type: 'button', className: 'nw-btn', disabled: working || index === 0, onClick: () => setInterviewIndex(Math.max(0, index - 1)) }, '上一题'),
             !question.required ? h('button', { type: 'button', className: 'nw-btn ghost', disabled: working, onClick: skipCurrent }, '这题跳过') : null,
@@ -8849,6 +8889,13 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
                   : h('span', { className: 'nw-badge ok', style: { fontSize: '10px' } }, '齐全'),
               )
             })(),
+            h('button', {
+              type: 'button',
+              className: 'nw-btn ghost',
+              disabled: working || busy,
+              title: '回到逐题访谈，答案已保存，可逐题修改',
+              onClick: () => setInterviewDone(false),
+            }, '返回访谈修改'),
             h('button', {
               type: 'button',
               className: 'nw-btn ghost',
