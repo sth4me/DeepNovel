@@ -967,6 +967,74 @@ export function renderWritingNotesBlock(writingNotes) {
 /** 兼容别名。 */
 export const formatWritingNotes = renderWritingNotesBlock
 
+/** 把写作要求拆成编号清单（用于逐条对照与生成后自检；只编号，不改写内容）。 */
+export function formatWritingNotesChecklist(writingNotes) {
+  const text = String(writingNotes ?? '').trim()
+  if (!text) return ''
+  const items = []
+  for (const rawLine of text.split('\n')) {
+    const line = rawLine.trim()
+    if (!line) continue
+    if (/^#{1,6}\s+/.test(line)) {
+      items.push(line.replace(/^#{1,6}\s+/, ''))
+      continue
+    }
+    items.push(line.replace(/^[-*]\s*(\[[ xX]\]\s*)?/, '').trim())
+  }
+  if (items.length === 0) return ''
+  return items.map((item, index) => `${index + 1}. ${item}`).join('\n')
+}
+
+/** 生成前：根据最近章节事实逐条判断写作要求覆盖情况。 */
+export const OUTLINE_COVERAGE_SYSTEM_PROMPT = [
+  '你是长篇小说的结构编辑，负责在大纲生成前检查“最近章节已经落实了哪些写作要求”。',
+  '只输出 JSON 对象，不要 Markdown 围栏，不要解释。',
+  '格式：{"coverage":[{"item":编号,"status":"covered|partly|not_covered|na","evidence":"最近哪一章、什么事实"}],"mustApply":[编号数组]}。',
+  '必须逐条对照编号清单；evidence 只引用给定最近章节里实际发生的事实，没有证据就判 not_covered，不要推测。',
+  'mustApply 只收“最近 3 章没有落实、且属于跨章频率/累计类”的条目；一次性或已覆盖的不要收。',
+].join('\n')
+
+export function buildOutlineCoverageUserPrompt(input = {}) {
+  const lines = [
+    `项目：${input.title ?? ''}`,
+    `本批范围：第 ${input.fromChapter}–${input.toChapter} 章`,
+    '【写作要求编号清单（逐条判断）】',
+    input.checklist || '（无写作要求）',
+    '【最近章节事实（只依据这些判断）】',
+  ]
+  const chapters = Array.isArray(input.recentChapters) ? input.recentChapters : []
+  if (chapters.length === 0) lines.push('（没有已生成章节）')
+  for (const chapter of chapters) {
+    lines.push(`第${chapter.number}章 ${chapter.title || ''}：${String(chapter.synopsis || '').slice(0, 300)}`)
+  }
+  lines.push('请逐条输出 coverage 与 mustApply，只输出 JSON。')
+  return lines.join('\n')
+}
+
+/** 生成后：逐条检查本批章纲是否落实写作要求。 */
+export const OUTLINE_REQUIREMENT_CHECK_SYSTEM_PROMPT = [
+  '你是长篇小说的责任编审，负责检查刚生成的章纲是否落实了项目写作要求。',
+  '只输出 JSON 对象，不要 Markdown 围栏，不要解释。',
+  '格式：{"gaps":[{"item":编号,"number":章号或0,"issue":"哪条要求没落实","advice":"补什么"}]}。',
+  '只报告能对照编号清单与本批章纲证明的缺口；不要评价文笔；没有缺口返回空数组。',
+].join('\n')
+
+export function buildOutlineRequirementCheckUserPrompt(input = {}) {
+  const lines = [
+    `项目：${input.title ?? ''}`,
+    `本批范围：第 ${input.fromChapter}–${input.toChapter} 章`,
+    '【写作要求编号清单（逐条检查）】',
+    input.checklist || '（无写作要求）',
+    '【本批章纲】',
+  ]
+  for (const chapter of Array.isArray(input.chapters) ? input.chapters : []) {
+    lines.push(`第${chapter.number}章 ${chapter.title || ''}：${String(chapter.synopsis || '').slice(0, 500)}`)
+    if (chapter.change) lines.push(`  变化：${String(chapter.change).slice(0, 200)}`)
+  }
+  lines.push('请输出 gaps，只输出 JSON。')
+  return lines.join('\n')
+}
+
 export function buildOutlineUserPrompt(input) {
   const lines = [
     `项目：${input.title}（语言：${input.language}）`,
@@ -980,7 +1048,22 @@ export function buildOutlineUserPrompt(input) {
       '',
     )
   }
-  if (input.writingNotes) lines.push('', formatWritingNotes(input.writingNotes))
+  if (input.writingNotes) {
+    const checklist = formatWritingNotesChecklist(input.writingNotes)
+    lines.push('', `${WRITING_NOTES_TITLE}（编号清单，逐条对照；未覆盖的条目本批必须至少落实一次）`, checklist, WRITING_NOTES_CONFLICT_RULE)
+    const coverage = input.coverage && typeof input.coverage === 'object' ? input.coverage : null
+    if (coverage && Array.isArray(coverage.coverage) && coverage.coverage.length > 0) {
+      lines.push('', '【生成前的覆盖判断（必须遵守）】')
+      for (const item of coverage.coverage) {
+        if (item?.status === 'covered') continue
+        lines.push(`- 条目 ${item?.item ?? '?'}：${item?.status ?? 'not_covered'}${item?.evidence ? `（依据：${item.evidence}）` : ''}`)
+      }
+      const mustApply = Array.isArray(coverage.mustApply) ? coverage.mustApply : []
+      if (mustApply.length > 0) {
+        lines.push(`- 本批必须落实的条目：${mustApply.join('、')}（至少在其中一章真实发生，不要写成“以后再说”）`)
+      }
+    }
+  }
   const progress = input.progress && typeof input.progress === 'object' ? input.progress : null
   const volumeGoal = String(input.volume?.goal ?? '').trim()
   const volumeExit = String(input.volume?.exitCriteria ?? '').trim()
@@ -1069,15 +1152,14 @@ export function buildOutlineUserPrompt(input) {
   if (input.power) {
     lines.push('【能力体系与当前战力（必须遵守，不得无铺垫跨级）】', renderPowerMarkdown(input.power))
   }
-  if (input.contextChapters?.length) {
-    lines.push('相邻/已有章节摘要（保持衔接）：')
-    for (const chapter of input.contextChapters) {
-      lines.push(
-        `- 第${chapter.number}章 ${chapter.title || ''}：${chapter.synopsis || '—'}`,
-      )
+  if (Array.isArray(input.contextChapters) && input.contextChapters.length > 0) {
+    lines.push('', '【最近章节事实（用于衔接与要求覆盖判断）】')
+    for (const chapter of input.contextChapters.slice(-5)) {
+      lines.push(`- 第${chapter.number}章 ${chapter.title || ''}：${String(chapter.synopsis || '').slice(0, 260)}`)
     }
   }
   lines.push('章纲只需要写清楚剧情梗概：谁在什么处境、做了什么、发生了什么、结果如何。synopsis 要具体、可读，不要拆成目标/冲突/转折/结果等标签，也不要为了填结构写抽象分类。每章 synopsis 控制在 200–400 字（最多不超过 400 字），一章一段，不要分点。')
+  lines.push('写完后按写作要求编号清单自查：每条要求在“最近章节 + 本批”中是否已落实；跨章频率/累计类要求若最近 3 章没有出现，本批必须至少落实一次。')
   lines.push('写人物与场景状态时保持一致：出场人数、身份和所在位置要能互相对上，不使用含糊数量或指代。')
   lines.push('只输出 JSON；chapters 数量必须与请求范围一致，序号从起始章连续递增。')
   return lines.join('\n')

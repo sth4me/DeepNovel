@@ -40,7 +40,7 @@ assertRendered('章纲', buildOutlineUserPrompt({
   contextChapters: [{ number: 1, title: '第一章', synopsis: '旧剧情' }],
   fromChapter: 2,
   count: 3,
-}), ['已确认构思：', '故事核心：核心', '【既有设定（必须遵守）】', '沈砚', '体系：内力', '相邻/已有章节摘要'])
+}), ['已确认构思：', '故事核心：核心', '【既有设定（必须遵守）】', '沈砚', '体系：内力', '最近章节事实'])
 
 assertRendered('设定', buildBibleUserPrompt({
   title: '测试书',

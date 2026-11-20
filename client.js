@@ -2211,7 +2211,11 @@ window.__ModuleLoader__.load({
         const params = issueAction?.params ?? {}
         if (action === 'repair') return run('outline-repair', {}, { toast: '已修复大纲问题' })
         if (action === 'audit') return run('outline-audit', {}, { toast: '已重新审核' })
-        if (action === 'replan') return run('outline-generate', { ...params, regenerate: true }, { toast: '已按范围重生成章纲' })
+        if (action === 'replan') return run('outline-generate', { ...params, regenerate: true }, { toast: '已按范围重生成章纲' }).then((result) => {
+          const gaps = Array.isArray(result?.requirementGaps) ? result.requirementGaps.length : 0
+          if (gaps > 0) setToast?.(`已重生成章纲；写作要求自检发现 ${gaps} 条未落实（见大纲审查）`)
+          return result
+        })
         if (action === 'expand') return run('chapter-draft', { number: params.number }, { toast: `已重新生成第 ${params.number} 章` })
         if (action === 'update-state') return run('chapter-state-update', { number: params.number }, { toast: `已更新第 ${params.number} 章人物状态` })
         if (action === 'dismiss') return run('outline-dismiss', { ...params }, { toast: '已忽略这些问题，重审不会再出现' })
@@ -4639,14 +4643,22 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
               className: 'nw-btn',
               disabled: busy || Boolean(lockMsg('outline-generate', { count: 3 })),
               title: '在现有章纲之后再生成 3 章',
-              onClick: () => run('outline-generate', { count: 3, volumeId }, { toast: '已生成后 3 章章纲' }),
+              onClick: async () => {
+                const result = await run('outline-generate', { count: 3, volumeId }, { silent: true })
+                const gaps = Array.isArray(result?.requirementGaps) ? result.requirementGaps.length : 0
+                setToast?.(gaps > 0 ? `已生成后 3 章章纲；写作要求自检发现 ${gaps} 条未落实（见大纲审查）` : '已生成后 3 章章纲')
+              },
             }, '生成后 3 章章纲'),
             h('button', {
               type: 'button',
               className: 'nw-btn',
               disabled: busy || !Number.isFinite(Number(selected)) || Boolean(lockMsg('outline-generate', { fromChapter: selected, toChapter: selected })),
               title: '按现有要求重写本章章纲（会覆盖并重置为待确认）',
-              onClick: () => run('outline-generate', { fromChapter: selected, toChapter: selected, regenerate: true, volumeId }, { toast: `第 ${selected} 章章纲已重写` }),
+              onClick: async () => {
+                const result = await run('outline-generate', { fromChapter: selected, toChapter: selected, regenerate: true, volumeId }, { silent: true })
+                const gaps = Array.isArray(result?.requirementGaps) ? result.requirementGaps.length : 0
+                setToast?.(gaps > 0 ? `第 ${selected} 章章纲已重写；写作要求自检发现 ${gaps} 条未落实（见大纲审查）` : `第 ${selected} 章章纲已重写`)
+              },
             }, '重生成本章章纲'),
             h('button', { type: 'button', className: 'nw-btn', disabled: busy, onClick: confirmChapter }, '确认本章章纲'),
             (state?.outlineAudit?.issues?.length ?? 0) > 0

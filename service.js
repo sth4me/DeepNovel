@@ -111,6 +111,11 @@ import {
   formatStyleFields,
   buildOutlineUserPrompt,
   buildPremiseUserPrompt,
+  formatWritingNotesChecklist,
+  OUTLINE_COVERAGE_SYSTEM_PROMPT,
+  buildOutlineCoverageUserPrompt,
+  OUTLINE_REQUIREMENT_CHECK_SYSTEM_PROMPT,
+  buildOutlineRequirementCheckUserPrompt,
   findStyleTemplate,
   listStyleTemplates,
   STYLE_FROM_BRIEF_SYSTEM_PROMPT,
@@ -6601,6 +6606,41 @@ export class NovelWriterService {
         ending: anchorText.trim().slice(-600),
       }
     }
+    const outlineWritingNotes = this.writingNotesFor(project, 'outline')
+    // 生成前：最近章节对写作要求的覆盖判断（只依据最近章节事实，逐条对照）
+    let outlineCoverage = null
+    if (outlineWritingNotes) {
+      const checklist = formatWritingNotesChecklist(outlineWritingNotes)
+      const recentForCoverage = existing
+        .filter((chapter) => Number(chapter.number) < fromChapter)
+        .slice(-5)
+        .map((chapter) => ({ number: chapter.number, title: chapter.title, synopsis: chapter.synopsis || '' }))
+      try {
+        const coverageRun = await this.callJsonModel(agent, {
+          kind: 'outline.coverage',
+          task: 'outline',
+          system: OUTLINE_COVERAGE_SYSTEM_PROMPT,
+          messages: [{
+            role: 'user',
+            content: [{
+              type: 'text',
+              text: buildOutlineCoverageUserPrompt({
+                title: project.title,
+                fromChapter,
+                toChapter,
+                checklist,
+                recentChapters: recentForCoverage,
+              }),
+            }],
+          }],
+          signal,
+          temperature: 0.2,
+        })
+        if (coverageRun?.parsed && typeof coverageRun.parsed === 'object') outlineCoverage = coverageRun.parsed
+      } catch {
+        outlineCoverage = null
+      }
+    }
     const userText = buildOutlineUserPrompt({
       title: project.title,
       language: project.language ?? 'zh',
@@ -6651,7 +6691,8 @@ export class NovelWriterService {
       previousAnchor,
       contextChapters,
       instruction: options.instruction,
-      writingNotes: this.writingNotesFor(project, 'outline'),
+      writingNotes: outlineWritingNotes,
+      coverage: outlineCoverage,
       regenerate,
     })
     const messages = [{ role: 'user', content: [{ type: 'text', text: userText }] }]
@@ -6877,6 +6918,66 @@ export class NovelWriterService {
     }
     await this.writeJson(agent, 'story/plot/outline.json', next)
 
+    // 生成后：逐条对照写作要求自检（通用，不内置题材）；缺口写进大纲审查，供人工判断
+    let requirementGaps = []
+    if (outlineWritingNotes) {
+      try {
+        const checklist = formatWritingNotesChecklist(outlineWritingNotes)
+        const checkRun = await this.callJsonModel(agent, {
+          kind: 'outline.requirement-check',
+          task: 'outline',
+          system: OUTLINE_REQUIREMENT_CHECK_SYSTEM_PROMPT,
+          messages: [{
+            role: 'user',
+            content: [{
+              type: 'text',
+              text: buildOutlineRequirementCheckUserPrompt({
+                title: project.title,
+                fromChapter,
+                toChapter: actualTo,
+                checklist,
+                chapters: normalized,
+              }),
+            }],
+          }],
+          signal,
+          temperature: 0.2,
+        })
+        const rawGaps = Array.isArray(checkRun?.parsed?.gaps) ? checkRun.parsed.gaps : []
+        requirementGaps = rawGaps
+          .slice(0, 20)
+          .map((gap) => ({
+            item: Number(gap?.item) || null,
+            number: Number.isFinite(Number(gap?.number)) ? Number(gap.number) : null,
+            issue: String(gap?.issue ?? '').slice(0, 300),
+            advice: String(gap?.advice ?? '').slice(0, 200),
+          }))
+          .filter((gap) => gap.issue)
+        if (requirementGaps.length > 0) {
+          const currentAudit = (await this.readJson(agent, 'story/plot/outline-audit.json').catch(() => null)) ?? {}
+          const issues = Array.isArray(currentAudit.issues) ? currentAudit.issues : []
+          const seen = new Set(issues.map((issue) => `${issue.type}|${issue.number ?? 0}|${String(issue.message ?? '').slice(0, 40)}`))
+          for (const gap of requirementGaps) {
+            const message = `写作要求第 ${gap.item ?? '?'} 条未落实：${gap.issue}`
+            const key = `写作要求未落实|${gap.number ?? 0}|${message.slice(0, 40)}`
+            if (seen.has(key)) continue
+            issues.push({
+              level: 'warn',
+              soft: true,
+              number: gap.number,
+              type: '写作要求未落实',
+              message,
+              advice: gap.advice || '按写作要求补写对应剧情或调整本批章纲',
+            })
+            seen.add(key)
+          }
+          await this.writeJson(agent, 'story/plot/outline-audit.json', { ...currentAudit, issues, updatedAt: now() }).catch(() => {})
+        }
+      } catch {
+        requirementGaps = []
+      }
+    }
+
     if (options.deferAudit === true) {
       return {
         runId,
@@ -6910,12 +7011,34 @@ export class NovelWriterService {
         volumeGoalAutoSelected,
         volumeGoalWarning,
         goldenThree,
+        requirementGaps,
       }
     }
 
     // 大纲文本量小：生成/重生成后自动审查并最多自动修复 1 轮（repair 内部已复检+回滚）；
     // rolledBack / exhausted 时立即停止，不再自动重试。
     const audit = await this.auditOutline(agent, { fromChapter, toChapter: actualTo }, signal).catch(() => null)
+    // 自动审查会重写 outline-audit.json：把写作要求缺口在审查之后合并回去，避免被覆盖
+    if (requirementGaps.length > 0) {
+      const auditNow = (await this.readJson(agent, 'story/plot/outline-audit.json').catch(() => null)) ?? {}
+      const issuesNow = Array.isArray(auditNow.issues) ? auditNow.issues : []
+      const seenNow = new Set(issuesNow.map((issue) => `${issue.type}|${issue.number ?? 0}|${String(issue.message ?? '').slice(0, 40)}`))
+      for (const gap of requirementGaps) {
+        const message = `写作要求第 ${gap.item ?? '?'} 条未落实：${gap.issue}`
+        const key = `写作要求未落实|${gap.number ?? 0}|${message.slice(0, 40)}`
+        if (seenNow.has(key)) continue
+        issuesNow.push({
+          level: 'warn',
+          soft: true,
+          number: gap.number,
+          type: '写作要求未落实',
+          message,
+          advice: gap.advice || '按写作要求补写对应剧情或调整本批章纲',
+        })
+        seenNow.add(key)
+      }
+      await this.writeJson(agent, 'story/plot/outline-audit.json', { ...auditNow, issues: issuesNow, updatedAt: now() }).catch(() => {})
+    }
     const projectNow = await this.readJson(agent, this.marker).catch(() => null)
     const autoRepair = projectNow?.automation?.autoRepairOutline !== false
     let repair = null
@@ -7008,6 +7131,7 @@ export class NovelWriterService {
         exhausted: repair.exhausted ?? [],
         reason: repair.reason ?? null,
       } : null,
+      requirementGaps,
     }
   }
 
