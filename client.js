@@ -9677,8 +9677,34 @@ function ChaptersWorkbench({ state, root, run, busy, running, setToast, focusCha
             // 连错误框都建不出来就只能放弃
           }
         }
-        window.addEventListener('error', (event) => show(String(event?.message ?? event?.error ?? 'unknown error')))
-        window.addEventListener('unhandledrejection', (event) => show(String(event?.reason?.message ?? event?.reason ?? 'unhandled rejection')))
+        const report = (message, stack) => {
+          try {
+            logClient(String(message ?? 'client error'), {
+              stack: String(stack ?? ''),
+              url: typeof location !== 'undefined' ? location.href : '',
+              projectRoot: (() => {
+                try {
+                  return localStorage.getItem('dsh.novelWriter.projectRoot') || null
+                } catch {
+                  return null
+                }
+              })(),
+            })
+          } catch {
+            // best-effort
+          }
+        }
+        window.addEventListener('error', (event) => {
+          const message = String(event?.message ?? event?.error ?? 'unknown error')
+          show(message)
+          report(message, event?.error?.stack)
+        })
+        window.addEventListener('unhandledrejection', (event) => {
+          const reason = event?.reason
+          const message = String(reason?.message ?? reason ?? 'unhandled rejection')
+          show(message)
+          report(message, reason?.stack)
+        })
       }
       clientScope = scope
       layoutService = scope.get('layout') ?? layoutService

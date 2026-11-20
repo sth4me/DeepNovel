@@ -2111,6 +2111,15 @@ export function apply(ctx) {
           if (req.method !== 'POST') return jsonResponse(res, 405, { ok: false })
           const body = await readRequestBody(req)
           const line = `${JSON.stringify({ time: new Date().toISOString(), body })}\n`
+          const message = String(body?.message ?? body?.detail?.message ?? '').trim()
+          if (message) {
+            await service.appendPluginLog({
+              action: 'client-log',
+              projectRoot: typeof body?.projectRoot === 'string' ? body.projectRoot : null,
+              message,
+              stack: body?.detail?.stack ? String(body.detail.stack) : null,
+            }).catch(() => {})
+          }
           try {
             await appendFile(join(tmpdir(), 'novel-writer-client.log'), line, 'utf8')
           } catch {
