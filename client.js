@@ -9104,6 +9104,7 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
         for (const key of STRING_FIELD_KEYS) next[key] = cleanString(next[key])
         return next
       }
+      const [templateOpenId, setTemplateOpenId] = useState(null)
       const [styleBrief, setStyleBrief] = useState('')
       const [styleGenerated, setStyleGenerated] = useState(null)
       const [styleGenerating, setStyleGenerating] = useState(false)
@@ -9398,8 +9399,45 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
             tags.length
               ? h('div', { className: 'nw-meta' }, tags.slice(0, 8).map((tag) => h('span', { key: tag }, tag)))
               : null,
+            templateOpenId === template.id
+              ? (() => {
+                  const f = templateFields
+                  const list = (value) => (Array.isArray(value) ? value.filter(Boolean) : [])
+                  const shape = f.chapterShape && typeof f.chapterShape === 'object' ? f.chapterShape : {}
+                  const anchors = Array.isArray(f.anchors) && f.anchors.length ? f.anchors : samples
+                  const row = (label, value) => (value && String(value).trim()
+                    ? h('div', null, `${label}：${String(value).trim()}`)
+                    : null)
+                  return h('div', { className: 'nw-muted', style: { marginTop: '6px', display: 'grid', gap: '3px', fontSize: '12px', lineHeight: 1.7 } },
+                    h('div', { className: 'nw-eyebrow' }, '完整档案'),
+                    row('叙述', f.narrative ?? f.voice),
+                    row('句法', f.syntax),
+                    row('对白', f.dialogue ?? f.dialogueStyle),
+                    row('描写', f.description ?? f.imagery),
+                    row('情绪', f.emotion),
+                    shape.opening ? row('章节·开场', shape.opening) : null,
+                    shape.middle ? row('章节·中段', shape.middle) : null,
+                    shape.ending ? row('章节·收尾', shape.ending) : null,
+                    list(f.must).length ? h('div', null, `必须：${list(f.must).join('；')}`) : null,
+                    list(f.never).length ? h('div', null, `禁止：${list(f.never).join('；')}`) : null,
+                    list(f.adjust).length ? h('div', null, `按场景调节：${list(f.adjust).join('；')}`) : null,
+                    list(f.bannedWords).length ? h('div', null, `禁用词：${list(f.bannedWords).join('、')}`) : null,
+                    list(f.bannedPatterns).length ? h('div', null, `禁用句式：${list(f.bannedPatterns).join('、')}`) : null,
+                    list(f.selfCheck).length ? h('div', null, `自查：${list(f.selfCheck).join('；')}`) : null,
+                    list(f.forbidden).length ? h('div', null, `结构红线：${list(f.forbidden).join('；')}`) : null,
+                    anchors.length
+                      ? h('pre', { className: 'nw-pre', style: { maxHeight: '220px', marginTop: '4px', whiteSpace: 'pre-wrap' } }, anchors.slice(0, 3).join('\n\n'))
+                      : null,
+                  )
+                })()
+              : null,
             h('div', { className: 'nw-actions' },
-              h('button', { type: 'button', className: 'nw-btn', disabled: busy || Boolean(lockMsg('style-apply', { templateId: template.id })), title: lockMsg('style-apply', { templateId: template.id }) ?? undefined, onClick: () => run('style-apply', { templateId: template.id }, { toast: `已套用「${template.name ?? template.id}」` }) }, '套用此模板'),
+              h('button', {
+                type: 'button',
+                className: 'nw-btn ghost',
+                onClick: () => setTemplateOpenId(templateOpenId === template.id ? null : template.id),
+              }, templateOpenId === template.id ? '收起档案' : '查看完整档案'),
+              h('button', { type: 'button', className: 'nw-btn', disabled: busy || Boolean(lockMsg('style-apply', { templateId: template.id })), title: lockMsg('style-apply', { templateId: template.id }) ?? undefined, onClick: () => run('style-apply', { templateId: template.id }, { toast: `已套用「${template.name ?? template.id}」，全部字段已填入` }) }, '套用此模板'),
               h('button', {
                 type: 'button',
                 className: 'nw-btn ghost',
