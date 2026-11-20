@@ -9094,8 +9094,8 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
       const commaText = (key) => listValue(key).join('，')
       const onListText = (key) => (event) => update(key, event.target.value.split('\n'))
       const onCommaText = (key) => (event) => update(key, event.target.value.split(/[，,]/).map((item) => item.trim()))
-      const ARRAY_FIELD_KEYS = ['must', 'never', 'adjust', 'bannedWords', 'bannedPatterns', 'genreFit', 'avoidGenre']
-      const STRING_FIELD_KEYS = ['voice', 'diction', 'imagery', 'sensoryFocus', 'dialogueStyle', 'pacing', 'chapterTitleStyle', 'notes']
+      const ARRAY_FIELD_KEYS = ['must', 'never', 'adjust', 'bannedWords', 'bannedPatterns', 'genreFit', 'avoidGenre', 'selfCheck', 'forbidden', 'anchors']
+      const STRING_FIELD_KEYS = ['voice', 'diction', 'imagery', 'sensoryFocus', 'dialogueStyle', 'pacing', 'chapterTitleStyle', 'notes', 'narrative', 'syntax', 'dialogue', 'description', 'emotion']
       const cleanList = (value) => (Array.isArray(value) ? value : []).map((item) => String(item ?? '').trim()).filter(Boolean)
       const cleanString = (value) => (typeof value === 'string' ? value : '')
       const normalizeFields = (source) => {
@@ -9327,6 +9327,60 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
               h('input', { className: 'nw-input', value: commaText('avoidGenre'), disabled: busy, placeholder: '例如：校园，科幻', onChange: onCommaText('avoidGenre') }),
             ),
           ),
+          h('div', { className: 'nw-eyebrow', style: { margin: '16px 2px 6px' } }, '风格档案（模板/一句话生成会填这里）'),
+          h('div', { className: 'nw-muted', style: { margin: '0 2px 6px', fontSize: '12px' } }, '这些字段决定模板之间的真正差异，也会写进生成提示词。'),
+          h('div', { className: 'nw-field' },
+            h('label', { className: 'nw-label' }, '叙述视角与距离（narrative）'),
+            h('textarea', { className: 'nw-textarea', style: { minHeight: '60px' }, value: textValue('narrative'), disabled: busy, placeholder: '例如：第三人称限知，叙述距离贴，叙述者不评价', onChange: (e) => update('narrative', e.target.value) }),
+          ),
+          h('div', { className: 'nw-field' },
+            h('label', { className: 'nw-label' }, '句法节奏（syntax）'),
+            h('textarea', { className: 'nw-textarea', style: { minHeight: '60px' }, value: textValue('syntax'), disabled: busy, placeholder: '例如：短句为主，段落 1–3 句，少用长串逗号', onChange: (e) => update('syntax', e.target.value) }),
+          ),
+          h('div', { className: 'nw-field' },
+            h('label', { className: 'nw-label' }, '对白密度与功能（dialogue）'),
+            h('textarea', { className: 'nw-textarea', style: { minHeight: '60px' }, value: textValue('dialogue'), disabled: busy, placeholder: '例如：对白占 40–50%，双方各有议程，信息一句一句递', onChange: (e) => update('dialogue', e.target.value) }),
+          ),
+          h('div', { className: 'nw-field' },
+            h('label', { className: 'nw-label' }, '描写与感官（description）'),
+            h('textarea', { className: 'nw-textarea', style: { minHeight: '60px' }, value: textValue('description'), disabled: busy, placeholder: '例如：视觉与动作优先，白描为主，比喻最多一句', onChange: (e) => update('description', e.target.value) }),
+          ),
+          h('div', { className: 'nw-field' },
+            h('label', { className: 'nw-label' }, '情绪呈现（emotion）'),
+            h('textarea', { className: 'nw-textarea', style: { minHeight: '60px' }, value: textValue('emotion'), disabled: busy, placeholder: '例如：情绪用动作与对白呈现，禁止直述', onChange: (e) => update('emotion', e.target.value) }),
+          ),
+          h('div', { className: 'nw-grid-2' },
+            h('div', { className: 'nw-field' },
+              h('label', { className: 'nw-label' }, '章节形态·开场（chapterShape.opening）'),
+              h('input', { className: 'nw-input', value: String(fields.chapterShape?.opening ?? ''), disabled: busy, onChange: (e) => update('chapterShape', { ...(fields.chapterShape ?? {}), opening: e.target.value }) }),
+            ),
+            h('div', { className: 'nw-field' },
+              h('label', { className: 'nw-label' }, '章节形态·中段（chapterShape.middle）'),
+              h('input', { className: 'nw-input', value: String(fields.chapterShape?.middle ?? ''), disabled: busy, onChange: (e) => update('chapterShape', { ...(fields.chapterShape ?? {}), middle: e.target.value }) }),
+            ),
+            h('div', { className: 'nw-field' },
+              h('label', { className: 'nw-label' }, '章节形态·收尾（chapterShape.ending）'),
+              h('input', { className: 'nw-input', value: String(fields.chapterShape?.ending ?? ''), disabled: busy, onChange: (e) => update('chapterShape', { ...(fields.chapterShape ?? {}), ending: e.target.value }) }),
+            ),
+          ),
+          h('div', { className: 'nw-field' },
+            h('label', { className: 'nw-label' }, '自查清单（一行一条）'),
+            h('textarea', { className: 'nw-textarea', style: { minHeight: '64px' }, value: listText('selfCheck'), disabled: busy, onChange: onListText('selfCheck') }),
+          ),
+          h('div', { className: 'nw-field' },
+            h('label', { className: 'nw-label' }, '结构红线（一行一条）'),
+            h('textarea', { className: 'nw-textarea', style: { minHeight: '64px' }, value: listText('forbidden'), disabled: busy, onChange: onListText('forbidden') }),
+          ),
+          h('div', { className: 'nw-field' },
+            h('label', { className: 'nw-label' }, '风格锚点示例（空行分隔，模板自带；用于对照语感）'),
+            h('textarea', {
+              className: 'nw-textarea',
+              style: { minHeight: '96px' },
+              value: Array.isArray(fields.anchors) ? fields.anchors.join('\n\n') : '',
+              disabled: busy,
+              onChange: (e) => update('anchors', e.target.value.split(/\n{2,}/).map((item) => item.trim()).filter(Boolean)),
+            }),
+          ),
           h('div', { className: 'nw-eyebrow', style: { margin: '16px 2px 6px' } }, '标题与补充'),
           h('div', { className: 'nw-field' },
             h('label', { className: 'nw-label' }, '章节标题风格'),
@@ -9387,7 +9441,10 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
           const groupLabel = template.group ?? (template.builtin === false ? '自定义' : '通用')
           const ratio = Number(templateFields.dialogueRatio)
           const voice = typeof templateFields.voice === 'string' ? templateFields.voice : ''
-          const summary = `${STYLE_SENTENCE_LABELS[templateFields.sentenceLength] ?? templateFields.sentenceLength ?? '—'} · ${STYLE_PARAGRAPH_LABELS[templateFields.paragraphLength] ?? templateFields.paragraphLength ?? '—'} · 对话 ${Number.isFinite(ratio) ? `${Math.round(ratio * 100)}%` : '—'} · ${samples.length} 段示例${voice ? ` · ${voice.slice(0, 20)}` : ''}`
+          const mustCount = Array.isArray(templateFields.must) ? templateFields.must.length : 0
+          const neverCount = Array.isArray(templateFields.never) ? templateFields.never.length : 0
+          const selfCheckCount = Array.isArray(templateFields.selfCheck) ? templateFields.selfCheck.length : 0
+          const summary = `${STYLE_SENTENCE_LABELS[templateFields.sentenceLength] ?? templateFields.sentenceLength ?? '—'} · ${STYLE_PARAGRAPH_LABELS[templateFields.paragraphLength] ?? templateFields.paragraphLength ?? '—'} · 对话 ${Number.isFinite(ratio) ? `${Math.round(ratio * 100)}%` : '—'} · 必须 ${mustCount} / 禁止 ${neverCount} / 自查 ${selfCheckCount} 条 · ${samples.length} 段示例${voice ? ` · ${voice.slice(0, 20)}` : ''}`
           return h('div', { key: template.id, className: `nw-template${contract.templateId === template.id ? ' current' : ''}` },
             h('div', { className: 'nw-row' },
               h('div', { className: 'nw-template-name' }, template.name ?? template.id),
