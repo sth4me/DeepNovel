@@ -45,7 +45,7 @@ assert.ok(interview && interview.content.includes('追问'), '应能读取追问
 assert.equal(flowSkillReference('flow-premise', 'not-exists'), null, '不存在的资料应返回 null')
 
 // 全部流程技能存在且可读
-const expectedNames = ['flow-premise', 'flow-outline', 'flow-revise', 'flow-draft', 'flow-scan', 'flow-deconstruct']
+const expectedNames = ['flow-premise', 'flow-outline', 'flow-revise', 'flow-draft', 'flow-scan', 'flow-deconstruct', 'flow-style']
 for (const name of expectedNames) {
   const skill = flowSkillByName(name)
   assert.ok(skill, `应存在 ${name}`)
@@ -53,6 +53,7 @@ for (const name of expectedNames) {
   assert.ok(flowSkillReferences(skill).length >= 1, `${name} 应带 references`)
 }
 assert.equal(FLOW_SKILLS.length, expectedNames.length, '流程技能数量应与清单一致')
+assert.ok(flowSkillReferences(flowSkillByName('flow-style')).length >= 5, 'flow-style 应有 5 个题材模块')
 assert.ok(flowSkillReference('flow-outline', 'outline-checklist').content.includes('检查清单'))
 assert.ok(flowSkillReference('flow-revise', 'deslop-checklist').content.includes('去 AI 味'))
 assert.ok(flowSkillReference('flow-draft', 'draft-brief-checklist').content.includes('章末钩子'))
