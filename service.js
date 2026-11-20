@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, watch } from 'node:fs'
-import { mkdir, rename, unlink, writeFile, cp, rm, readdir, stat as fsStat, readFile } from 'node:fs/promises'
+import { mkdir, rename, unlink, writeFile, appendFile, cp, rm, readdir, stat as fsStat, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { deflateRawSync } from 'node:zlib'
@@ -147,6 +147,8 @@ const GLOBAL_PROMPT_PATH = join(GLOBAL_PROMPT_DIR, 'prompt-injection.json')
 const LIBRARY_DIR = join(DSH_HOME, 'novel-writer', 'library')
 const LIBRARY_CHARACTER_DIR = join(LIBRARY_DIR, 'characters')
 const LIBRARY_CRAFT_DIR = join(LIBRARY_DIR, 'craft')
+const PLUGIN_LOG_DIR = join(DSH_HOME, 'novel-writer', 'logs')
+const PLUGIN_LOG_PATH = join(PLUGIN_LOG_DIR, 'errors.log')
 const PROMPT_STORE_VERSION = 2
 const PROSE_PROMPT_TASKS = ['draft', 'revise', 'fix']
 
@@ -1679,6 +1681,45 @@ export class NovelWriterService {
       error.code = 'NOVEL_WRITER_NOT_INITIALIZED'
       throw error
     }
+  }
+
+  /** 插件错误日志（全局，跨项目）：写入 DSH_HOME/novel-writer/logs/errors.log。 */
+  async appendPluginLog(entry = {}) {
+    await mkdir(PLUGIN_LOG_DIR, { recursive: true }).catch(() => {})
+    const line = JSON.stringify({
+      at: entry.at ?? new Date().toISOString(),
+      action: entry.action ?? null,
+      tool: entry.tool ?? null,
+      projectRoot: entry.projectRoot ?? null,
+      message: String(entry.message ?? '').slice(0, 2000),
+      code: entry.code ?? null,
+      stack: entry.stack ? String(entry.stack).slice(0, 4000) : null,
+    })
+    await appendFile(PLUGIN_LOG_PATH, `${line}\n`, 'utf8').catch(() => {})
+  }
+
+  /** 读取最近错误日志（新的在后）。 */
+  async readPluginLogs(limit = 50) {
+    const count = Math.max(1, Math.min(200, Number(limit) || 50))
+    let text = ''
+    try {
+      text = await readFile(PLUGIN_LOG_PATH, 'utf8')
+    } catch {
+      return { entries: [], path: PLUGIN_LOG_PATH }
+    }
+    const entries = text
+      .split('\n')
+      .filter(Boolean)
+      .slice(-count)
+      .map((line) => {
+        try {
+          return JSON.parse(line)
+        } catch {
+          return { at: null, message: line.slice(0, 500) }
+        }
+      })
+      .reverse()
+    return { entries, path: PLUGIN_LOG_PATH }
   }
 
   hashInputs(parts) {

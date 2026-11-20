@@ -6964,6 +6964,19 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
     }
 
     function ProjectView({ state, run, busy, catalog, goTo, setToast, setFocusChapter }) {
+      const [pluginLogs, setPluginLogs] = useState(null)
+      const [pluginLogsBusy, setPluginLogsBusy] = useState(false)
+      const loadPluginLogs = async () => {
+        setPluginLogsBusy(true)
+        try {
+          const data = await run('plugin-logs', { limit: 30 }, { silent: true })
+          setPluginLogs(Array.isArray(data?.entries) ? data.entries : [])
+        } catch (error) {
+          setToast?.(`读取错误日志失败：${String(error?.message ?? error)}`)
+        } finally {
+          setPluginLogsBusy(false)
+        }
+      }
       const [title, setTitle] = useState(state.project?.title ?? '')
       const [writingNotes, setWritingNotes] = useState(state.project?.writingNotes ?? '')
       const [writingTasks, setWritingTasks] = useState(state.project?.writingNotesTasks ?? [])
@@ -8083,6 +8096,39 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
               },
             }, '检查并清理孤立文件'),
           ),
+        ),
+        h('div', { className: 'nw-card' },
+          h('div', { className: 'nw-row' },
+            h('h3', { className: 'nw-h3' }, '错误日志'),
+            h('div', { className: 'nw-actions', style: { marginLeft: 'auto' } },
+              h('button', { type: 'button', className: 'nw-btn', disabled: pluginLogsBusy, onClick: loadPluginLogs }, pluginLogsBusy ? '读取中…' : pluginLogs ? '刷新' : '读取最近错误'),
+              pluginLogs && pluginLogs.length
+                ? h('button', {
+                    type: 'button',
+                    className: 'nw-btn ghost',
+                    onClick: async () => {
+                      try {
+                        await navigator.clipboard.writeText(pluginLogs.map((entry) => `${entry.at ?? ''} ${entry.action ?? entry.tool ?? ''} ${entry.message ?? ''}`).join('\n'))
+                        setToast?.('错误日志已复制')
+                      } catch {
+                        setToast?.('复制失败')
+                      }
+                    },
+                  }, '复制')
+                : null,
+            ),
+          ),
+          h('p', { className: 'nw-muted' }, '插件操作与模型调用的失败记录（全局日志，最多显示最近 30 条）。'),
+          pluginLogs === null
+            ? null
+            : pluginLogs.length === 0
+              ? h('div', { className: 'nw-muted' }, '没有错误记录。')
+              : h('div', { style: { display: 'grid', gap: '4px', marginTop: '4px', fontSize: '12px' } },
+                  pluginLogs.map((entry, index) => h('div', { key: `${entry.at}-${index}`, style: { borderTop: '1px solid var(--dsw-alias-border-l1)', paddingTop: '4px' } },
+                    h('div', { className: 'nw-muted' }, `${entry.at ?? ''} · ${entry.action ?? entry.tool ?? ''}`),
+                    h('div', null, entry.message ?? ''),
+                  )),
+                ),
         ),
         h('div', { className: 'nw-card' },
           h('h3', { className: 'nw-h3' }, '危险操作：解除初始化'),

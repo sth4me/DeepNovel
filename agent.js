@@ -119,6 +119,16 @@ const registerTool = (ctx, tool) => ctx.tools.register({
       return await tool.execute(args, signal ? { ...exec, signal } : exec)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
+      try {
+        await getNovelWriter()?.appendPluginLog?.({
+          tool: tool.name,
+          message,
+          code: error?.code ?? null,
+          stack: error?.stack ?? null,
+        })
+      } catch {
+        // 日志失败不影响工具返回
+      }
       return { ok: false, tool: tool.name, error: message, hint: hintsForTool(tool.name, message) }
     } finally {
       if (handle && locks?.release) {

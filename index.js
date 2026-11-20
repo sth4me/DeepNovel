@@ -663,6 +663,15 @@ export function apply(ctx) {
         onStage,
         shouldPause: () => Boolean(key && pauseRequests.has(key)),
       }, () => dispatchAction(agent, action, params, signal))
+    } catch (error) {
+      await service.appendPluginLog({
+        action,
+        projectRoot: typeof agent === 'string' ? agent : null,
+        message: error instanceof Error ? error.message : String(error),
+        code: error?.code ?? null,
+        stack: error?.stack ?? null,
+      }).catch(() => {})
+      throw error
     } finally {
       if (key) {
         runProgress.delete(key)
@@ -1194,6 +1203,8 @@ export function apply(ctx) {
         return service.reindexProject(agent)
       case 'data-status':
         return service.dataStatus(agent)
+      case 'plugin-logs':
+        return service.readPluginLogs(params.limit)
       case 'export-file-project':
         return service.exportFileProject(agent)
       case 'inspiration-save':
