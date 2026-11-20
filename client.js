@@ -4221,7 +4221,13 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
         const result = await run(action, params)
         if (selected != null) {
           try {
-            setDetail(await fetchProjectChapter(root, selected))
+            const fresh = await fetchProjectChapter(root, selected)
+            setDetail(fresh)
+            // 生成/修订类动作会覆盖草稿：同步编辑框，否则会停留在旧文本
+            if (['chapter-draft', 'chapter-revise', 'chapter-restore', 'chapter-save-text', 'chapter-approve', 'chapter-revise-apply'].includes(action)) {
+              setDraftText(fresh?.draft ?? fresh?.final ?? '')
+              setEditing(false)
+            }
           } catch {
             // state error is shown by the parent
           }

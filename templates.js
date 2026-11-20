@@ -893,6 +893,7 @@ export function buildPremiseUserPrompt(input) {
   ]
   if (input.genre?.length) lines.push(`题材方向：${input.genre.join('、')}`)
   if (input.audience) lines.push(`目标读者：${input.audience}`)
+  if (input.writingNotes) lines.push('【项目写作要求（必须遵守：题材性质、受众、主线规则、禁忌等；候选必须满足）】', String(input.writingNotes))
   if (input.intent) lines.push('【对话意图摘要（优先级高于最后一句的字面要求）】', String(input.intent))
   if (input.chosen) {
     lines.push('当前已选构思（避免重复）：', renderPremiseCandidateMarkdown(input.chosen))

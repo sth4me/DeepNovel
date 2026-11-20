@@ -2808,6 +2808,7 @@ export class NovelWriterService {
       count,
       genre: options.genre,
       audience: options.audience,
+      writingNotes: this.writingNotesFor(project, 'outline'),
       instruction: options.instruction,
       chosen: options.draft === true ? null : premise.chosen,
       reference: options.reference,
@@ -11731,7 +11732,12 @@ ${sections.join('\n')}
     const bible = await this.readBible(agent).catch(() => ({ characters: [], rules: [], locations: [] }))
     const power = await this.readPower(agent).catch(() => null)
     const premise = await this.readJson(agent, 'story/premise.json').catch(() => null)
-    const system = await this.systemFor(agent, 'outlineAudit', OUTLINE_AUDIT_SYSTEM_PROMPT)
+    const projectForNotes = await this.readJson(agent, this.marker).catch(() => null)
+    const auditWritingNotes = this.writingNotesFor(projectForNotes, 'outline')
+    const baseSystem = await this.systemFor(agent, 'outlineAudit', OUTLINE_AUDIT_SYSTEM_PROMPT)
+    const system = auditWritingNotes
+      ? `${baseSystem}\n\n【项目写作要求（审查标准，逐项检查是否落实；未落实要在 issues/structureIssues 里报告）】\n${auditWritingNotes}`
+      : baseSystem
     const CHUNK_SIZE = 12
     const chunks = []
     for (let cursor = fromChapter; cursor <= toChapter; cursor += CHUNK_SIZE) {
@@ -12233,6 +12239,8 @@ ${sections.join('\n')}
     )
     const bible = await this.readBible(agent).catch(() => ({ characters: [], rules: [], locations: [] }))
     const power = await this.readPower(agent).catch(() => null)
+    const project = await this.readJson(agent, this.marker).catch(() => null)
+    const writingNotes = this.writingNotesFor(project, 'outline')
     const slim = (chapter) => ({ number: chapter.number, title: chapter.title, synopsis: chapter.synopsis || '' })
     const system = await this.systemFor(agent, 'outlineRepair', OUTLINE_REPAIR_SYSTEM_PROMPT)
     const messages = [{
@@ -12240,6 +12248,7 @@ ${sections.join('\n')}
       content: [{
         type: 'text',
         text: [
+          writingNotes ? `项目写作要求（硬约束，修补章纲时必须继续满足，不得为了消除冲突而违背）：\n${writingNotes}` : '',
           `受影响章：${JSON.stringify(targets.map(slim))}`,
           `上下文章：${JSON.stringify(context.map(slim))}`,
           `冲突清单：${JSON.stringify(selectedIssues)}`,
