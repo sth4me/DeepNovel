@@ -1456,6 +1456,10 @@ window.__ModuleLoader__.load({
             ? h('div', { className: 'nw-banner warn', style: { marginTop: '6px' } },
                 `模型降级：${detail.fallback.from} → ${detail.fallback.to}；原因：${detail.fallback.reason ?? '—'}`)
             : null,
+          detail.error
+            ? h('div', { className: 'nw-banner warn', style: { marginTop: '6px' } },
+                `调用失败：${detail.error}${detail.code ? `（${detail.code}）` : ''}`)
+            : null,
           detail.parseError
             ? h('div', { className: 'nw-banner warn', style: { marginTop: '6px' } }, `JSON 解析失败：${detail.parseError}`)
             : null,
@@ -5442,6 +5446,7 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
       'outline.repair': '大纲修复',
       'model.empty': '空响应',
       'model.fallback': '模型降级',
+      'model.error': '模型错误',
     }
     const kindLabel = (kind) => KIND_LABELS[kind] ?? kind ?? '—'
 

@@ -1912,7 +1912,24 @@ export class NovelWriterService {
         }
       }
     }
-    if (primaryError) throw primaryError
+    if (primaryError) {
+      const runId = `run-${Date.now()}-${randomUUID().slice(0, 8)}`
+      await this.writeRun(agent, {
+        runId,
+        kind: 'model.error',
+        number: Number(number) || null,
+        createdAt: now(),
+        model,
+        system: effectiveSystem,
+        messages,
+        output: '',
+        error: String(primaryError?.message ?? primaryError).slice(0, 2000),
+        code: primaryError?.code ?? null,
+        durationMs: Date.now() - started,
+      }).catch(() => {})
+      primaryError.runId = primaryError.runId ?? runId
+      throw primaryError
+    }
     if (!result || result.text.trim().length === 0) {
       const runId = `run-${Date.now()}-${randomUUID().slice(0, 8)}`
       await this.writeRun(agent, {
