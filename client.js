@@ -9132,6 +9132,15 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
         setStyleGenerated(null)
         setToast?.('已填入文风契约，可微调后保存')
       }
+      const applyTemplate = async (templateId, name) => {
+        const result = await run('style-apply', { templateId }, { silent: true })
+        if (result?.fields) {
+          setFields(result.fields)
+          setSampleText(Array.isArray(result.samples) ? result.samples.join('\n\n') : '')
+          setExternalUpdate(false)
+          setToast?.(`已套用「${name ?? templateId}」，${Object.keys(result.fields).length} 个字段已填入`)
+        }
+      }
       const buildFields = () => normalizeFields(fields)
       const dirty = JSON.stringify(buildFields()) !== JSON.stringify(normalizeFields(contract.fields))
       const orderedTemplates = [...templates].sort((a, b) => styleGroupRank(a.group) - styleGroupRank(b.group))
@@ -9414,7 +9423,7 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
           h('div', { className: 'nw-actions' },
             h('button', { type: 'button', className: 'nw-btn', disabled: busy || !dirty, onClick: () => run('style-update', { fields: buildFields() }, { toast: '文风已保存（未确认）' }) }, '仅保存'),
             h('button', { type: 'button', className: 'nw-btn primary', disabled: busy || contract.status === 'missing' || Boolean(lockMsg('style-commit', {})), title: lockMsg('style-commit', {}) ?? undefined, onClick: () => run('style-commit', { fields: buildFields() }, { next: 'outline', toast: '文风已确认，下一步：大纲' }) }, '保存并确认文风'),
-            h('button', { type: 'button', className: 'nw-btn', disabled: busy || !contract.templateId || Boolean(lockMsg('style-apply', { templateId: contract.templateId })), title: lockMsg('style-apply', { templateId: contract.templateId }) ?? undefined, onClick: () => run('style-apply', { templateId: contract.templateId }, { toast: '已恢复模板值' }) }, '恢复模板值'),
+            h('button', { type: 'button', className: 'nw-btn', disabled: busy || !contract.templateId || Boolean(lockMsg('style-apply', { templateId: contract.templateId })), title: lockMsg('style-apply', { templateId: contract.templateId }) ?? undefined, onClick: () => applyTemplate(contract.templateId, contract.templateId) }, '恢复模板值'),
             dirty ? h('span', { className: 'nw-muted', style: { alignSelf: 'center' } }, '有未保存修改') : null,
             externalUpdate ? h('span', { className: 'nw-muted', style: { alignSelf: 'center' } }, '文风已在别处更新，你的未保存修改已保留') : null,
           ),
@@ -9494,7 +9503,7 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
                 className: 'nw-btn ghost',
                 onClick: () => setTemplateOpenId(templateOpenId === template.id ? null : template.id),
               }, templateOpenId === template.id ? '收起档案' : '查看完整档案'),
-              h('button', { type: 'button', className: 'nw-btn', disabled: busy || Boolean(lockMsg('style-apply', { templateId: template.id })), title: lockMsg('style-apply', { templateId: template.id }) ?? undefined, onClick: () => run('style-apply', { templateId: template.id }, { toast: `已套用「${template.name ?? template.id}」，全部字段已填入` }) }, '套用此模板'),
+              h('button', { type: 'button', className: 'nw-btn', disabled: busy || Boolean(lockMsg('style-apply', { templateId: template.id })), title: lockMsg('style-apply', { templateId: template.id }) ?? undefined, onClick: () => applyTemplate(template.id, template.name ?? template.id) }, '套用此模板'),
               h('button', {
                 type: 'button',
                 className: 'nw-btn ghost',
