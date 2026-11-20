@@ -2996,6 +2996,11 @@ export class NovelWriterService {
         wordsPerChapter: Number(source.length?.wordsPerChapter ?? 0) || 0,
       },
       referenceId: options.referenceId == null ? null : String(options.referenceId),
+      answers: options.answers && typeof options.answers === 'object'
+        ? Object.fromEntries(Object.entries(options.answers).map(([key, value]) => [String(key), String(value ?? '')]).slice(0, 40))
+        : {},
+      interviewIndex: Number(options.interviewIndex ?? 0) || 0,
+      interviewDone: options.interviewDone === true,
       versions: Array.isArray(options.versions)
         ? options.versions.slice(0, 6).map((version) => ({
             title: String(version?.title ?? ''),
@@ -3047,6 +3052,7 @@ export class NovelWriterService {
       protagonist: String(fields.protagonist ?? '').trim(),
       reader: String(fields.reader ?? '').trim(),
       conflict: String(fields.conflict ?? '').trim(),
+      answers: fields.answers && typeof fields.answers === 'object' ? fields.answers : {},
       length: {
         chapters: Number(fields.length?.chapters ?? 0) || 0,
         wordsPerChapter: Number(fields.length?.wordsPerChapter ?? 0) || 0,
@@ -5549,6 +5555,7 @@ export class NovelWriterService {
         flow: true,
         references: flowSkillReferences(skill),
         elements: Array.isArray(skill.elements) ? skill.elements : [],
+        questions: Array.isArray(skill.questions) ? skill.questions : [],
       })
     }
     for (const skill of imported) {

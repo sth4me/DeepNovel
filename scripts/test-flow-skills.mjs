@@ -24,6 +24,13 @@ assert.ok(detail, 'provider 应能取到流程技能正文')
 assert.match(detail.content, /Phase 1/)
 assert.match(detail.content, /novel_skill/)
 assert.ok(detail.content.length > 1500, '正文应有足够内容')
+const premiseSkill = FLOW_SKILLS.find((skill) => skill.name === 'flow-premise')
+assert.ok(Array.isArray(premiseSkill.questions) && premiseSkill.questions.length >= 8, '构思技能应带访谈问题')
+for (const key of ['type', 'protagonist', 'goal', 'conflict', 'length']) {
+  assert.ok(premiseSkill.questions.some((item) => item.key === key && item.required), `必填问题应包含 ${key}`)
+}
+assert.ok(premiseSkill.questions.some((item) => Array.isArray(item.options) && item.options.length >= 2), '问题应带候选答案')
+
 
 const references = flowSkillReferences(flowSkillByName('flow-premise'))
 assert.deepEqual(references.map((item) => item.name).sort(), [

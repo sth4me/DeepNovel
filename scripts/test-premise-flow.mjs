@@ -64,15 +64,19 @@ assert.equal(storedAfterDraft?.chosen ?? null, null)
 await service.savePremiseDraft(project, {
   fields: { title: '草稿书名', premise: '草稿核心内容', protagonist: '沈砚', length: { chapters: 8, wordsPerChapter: 2000 } },
   referenceId: 'ref-1',
+  answers: { type: '都市悬疑', protagonist: '沈砚', goal: '七天内破案' },
+  interviewIndex: 3,
 })
 const savedDraft = await service.readJson(project, 'story/premise.json')
 assert.equal(savedDraft.status, 'candidate')
 assert.equal(savedDraft.draft.premise, '草稿核心内容', '草稿应写入 premise.json')
 assert.equal(savedDraft.draft.referenceId, 'ref-1')
+assert.equal(savedDraft.draft.answers.type, '都市悬疑', '访谈答案应随草稿保存')
+assert.equal(savedDraft.draft.interviewIndex, 3, '访谈进度应保存')
 
 // 确认草稿后锁定，并清空临时草稿
 const confirmed = await service.commitPremiseDraft(project, {
-  fields: { title: '测试书名', premise: '一个刀客在边城找回被夺走的姓氏。', protagonist: '沈砚', length: { chapters: 12, wordsPerChapter: 2500 } },
+  fields: { title: '测试书名', premise: '一个刀客在边城找回被夺走的姓氏。', protagonist: '沈砚', length: { chapters: 12, wordsPerChapter: 2500 }, answers: { type: '武侠' } },
 })
 assert.equal(confirmed.status, 'confirmed')
 assert.ok(confirmed.chosenHash)

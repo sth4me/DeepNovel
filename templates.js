@@ -1209,6 +1209,10 @@ export function renderPremiseMarkdown(premise = {}) {
   if (premise.protagonist) lines.push(`主角：${premise.protagonist}`)
   if (premise.reader) lines.push(`目标读者：${premise.reader}`)
   if (premise.conflict) lines.push(`核心冲突：${premise.conflict}`)
+  const answers = premise.answers && typeof premise.answers === 'object' ? premise.answers : {}
+  if (answers.world) lines.push(`世界观要点：${answers.world}`)
+  if (answers.ending) lines.push(`结局倾向：${answers.ending}`)
+  if (answers.avoid) lines.push(`禁忌：${answers.avoid}`)
   const genre = asList(premise.genre)
   if (genre.length) lines.push(`题材：${genre.join('、')}`)
   return lines.join('\n')

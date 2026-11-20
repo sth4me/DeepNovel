@@ -8369,6 +8369,11 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
         : null))
       const [elements, setElements] = useState(null)
       const [versions, setVersions] = useState(() => (Array.isArray(savedDraft?.versions) ? savedDraft.versions : []))
+      const [questions, setQuestions] = useState([])
+      const [answers, setAnswers] = useState(() => (savedDraft?.answers && typeof savedDraft.answers === 'object' ? savedDraft.answers : {}))
+      const [interviewIndex, setInterviewIndex] = useState(() => Number(savedDraft?.interviewIndex ?? 0) || 0)
+      const [interviewDone, setInterviewDone] = useState(() => savedDraft?.interviewDone === true)
+      const [interviewInput, setInterviewInput] = useState('')
       const [refs, setRefs] = useState({ sources: [] })
       const [refId, setRefId] = useState(() => savedDraft?.referenceId ?? '')
       const [newBookParent, setNewBookParent] = useState(null)
@@ -8397,6 +8402,10 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
           setPending(null)
           setVersions([])
           setRefId('')
+          setAnswers({})
+          setInterviewIndex(0)
+          setInterviewDone(false)
+          setInterviewInput('')
         }
         lastConfirmedRef.current = confirmed
       }, [confirmed, chosenId])
@@ -8410,10 +8419,13 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
             referenceId: refId || null,
             pending: pending?.draft ?? null,
             versions,
+            answers,
+            interviewIndex,
+            interviewDone,
           }).catch(() => {})
         }, 800)
         return () => clearTimeout(timer)
-      }, [confirmed, state.projectRoot, fields, refId, pending, versions])
+      }, [confirmed, state.projectRoot, fields, refId, pending, versions, answers, interviewIndex, interviewDone])
 
       useEffect(() => {
         if (confirmed || !state.projectRoot) return undefined
@@ -8423,6 +8435,7 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
             if (!alive) return
             const flow = (data?.skills ?? []).find((item) => item.name === 'flow-premise')
             if (Array.isArray(flow?.elements) && flow.elements.length) setElements(flow.elements)
+            if (Array.isArray(flow?.questions) && flow.questions.length) setQuestions(flow.questions)
           })
           .catch(() => {})
         return () => { alive = false }
@@ -8572,6 +8585,139 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
         } finally {
           setResetBusy(false)
         }
+      }
+
+      const answerCurrent = (value) => {
+        const question = questions[interviewIndex]
+        if (!question) return
+        const text = String(value ?? '').trim()
+        if (!text) return
+        setAnswers((prev) => ({ ...prev, [question.key]: text }))
+        setInterviewInput('')
+        setInterviewIndex((prev) => prev + 1)
+      }
+      const skipCurrent = () => {
+        const question = questions[interviewIndex]
+        if (!question) return
+        if (!question.required) {
+          setAnswers((prev) => ({ ...prev, [question.key]: '未定' }))
+        }
+        setInterviewIndex((prev) => prev + 1)
+      }
+      const finishInterview = async () => {
+        const summary = questions
+          .map((question) => `${question.label}：${String(answers[question.key] ?? '').trim() || '未定'}`)
+          .join('\n')
+        setWorking(true)
+        try {
+          const result = await run('premise-draft', {
+            instruction: `根据以下访谈答案，整理出这个项目的书名、故事核心（2–4 句）、主角、目标读者与核心冲突。\n${summary}`,
+            history: [],
+            count: 1,
+          }, { silent: true })
+          const draft = result?.drafts?.[0] ?? null
+          if (draft) {
+            setFields((prev) => ({
+              title: draft.title || prev.title,
+              premise: draft.premise || prev.premise,
+              protagonist: draft.protagonist || prev.protagonist || String(answers.protagonist ?? ''),
+              reader: prev.reader || String(answers.audience ?? ''),
+              conflict: prev.conflict || String(answers.conflict ?? ''),
+              genre: Array.isArray(draft.genre) && draft.genre.length ? draft.genre : prev.genre,
+              length: draft.length
+                ? {
+                    chapters: Number(draft.length.chapters ?? prev.length?.chapters) || prev.length?.chapters || 12,
+                    wordsPerChapter: Number(draft.length.wordsPerChapter ?? prev.length?.wordsPerChapter) || prev.length?.wordsPerChapter || 2500,
+                  }
+                : prev.length,
+            }))
+          }
+          setInterviewDone(true)
+          setToast?.('访谈完成，草稿已整理，可继续修改后确认')
+        } catch (error) {
+          setToast?.(`整理失败：${String(error?.message ?? error)}；答案已保存，可重试或直接手写`)
+        } finally {
+          setWorking(false)
+        }
+      }
+      const interviewPanel = (() => {
+        const total = questions.length || 1
+        const index = Math.min(interviewIndex, total - 1)
+        const question = questions[index] ?? null
+        const answered = questions.filter((item) => item.required).every((item) => String(answers[item.key] ?? '').trim())
+        if (!question) {
+          return h('div', { className: 'nw-card nw-draft-card' },
+            h('h3', { className: 'nw-h3' }, '访谈问题未加载'),
+            h('p', { className: 'nw-muted' }, '技能定义读取失败，可以「跳过访谈直接手写」。'),
+            h('div', { className: 'nw-actions' },
+              h('button', { type: 'button', className: 'nw-btn primary', onClick: () => setInterviewDone(true) }, '跳过访谈，直接手写'),
+            ),
+          )
+        }
+        const currentValue = String(answers[question.key] ?? '')
+        return h('div', { className: 'nw-card nw-draft-card' },
+          h('div', { className: 'nw-row' },
+            h('h3', { className: 'nw-h3' }, '构思访谈'),
+            h('span', { className: 'nw-muted' }, `${index + 1} / ${total}`),
+            h('button', {
+              type: 'button',
+              className: 'nw-btn ghost',
+              style: { marginLeft: 'auto' },
+              onClick: () => setInterviewDone(true),
+            }, '跳过访谈，直接手写'),
+          ),
+          h('div', { className: 'nw-eyebrow', style: { marginTop: '6px' } }, `第 ${index + 1} 问 · ${question.label}${question.required ? ' *' : ''}`),
+          h('div', { style: { fontSize: '15px', lineHeight: 1.7, margin: '4px 0 8px' } }, question.question),
+          Array.isArray(question.options) && question.options.length
+            ? h('div', { style: { display: 'grid', gap: '6px' } },
+                question.options.map((option) => h('button', {
+                  key: option,
+                  type: 'button',
+                  className: currentValue === option ? 'nw-btn primary' : 'nw-btn',
+                  style: { justifyContent: 'flex-start', textAlign: 'left' },
+                  disabled: working,
+                  onClick: () => answerCurrent(option),
+                }, option)),
+              )
+            : null,
+          h('div', { className: 'nw-draft-input-row', style: { marginTop: '8px' } },
+            h('input', {
+              className: 'nw-input',
+              placeholder: question.placeholder || '也可以直接说你的想法',
+              value: interviewInput,
+              disabled: working,
+              onChange: (event) => setInterviewInput(event.target.value),
+              onKeyDown: (event) => { if (event.key === 'Enter') answerCurrent(interviewInput || currentValue) },
+            }),
+            h('button', {
+              type: 'button',
+              className: 'nw-btn primary',
+              disabled: working || !(interviewInput.trim() || currentValue),
+              onClick: () => answerCurrent(interviewInput || currentValue),
+            }, '下一个'),
+          ),
+          h('div', { className: 'nw-actions', style: { marginTop: '10px' } },
+            h('button', { type: 'button', className: 'nw-btn', disabled: working || index === 0, onClick: () => setInterviewIndex(Math.max(0, index - 1)) }, '上一题'),
+            !question.required ? h('button', { type: 'button', className: 'nw-btn ghost', disabled: working, onClick: skipCurrent }, '这题跳过') : null,
+            index === total - 1
+              ? h('button', { type: 'button', className: 'nw-btn primary', disabled: working || !answered, onClick: finishInterview }, working ? '整理中…' : '完成访谈，整理草稿')
+              : null,
+          ),
+          h('p', { className: 'nw-muted', style: { marginTop: '6px' } }, '答案会自动保存，重启不会丢；必填项答完才能整理草稿。'),
+        )
+      })()
+
+      if (!confirmed && !interviewDone) {
+        return h('div', { className: 'nw-premise-page' },
+          h(StepIntro, {
+            eyebrow: '02 / 构思',
+            title: '先聊聊你想写什么',
+            status: premise.status,
+            desc: '一题一题来，答完自动进入下一题；答完我会把答案整理成故事核心草稿，你确认后才算定稿。',
+            hints: ['回答当前问题', '可跳过非必填项', '整理草稿后确认'],
+          }),
+          interviewPanel,
+        )
       }
 
       const readingCard = (label, value) => h('div', { className: 'nw-field', style: { marginBottom: '4px' } },
