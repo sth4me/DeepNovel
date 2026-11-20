@@ -133,10 +133,10 @@ assert.ok(audit4.structureIssues.filter((issue) => issue.type === '未登记角�
 // ---------- B/C) 提示词：主动性弧段 + 重复必须升级 ----------
 assert.ok(OUTLINE_SYSTEM_PROMPT.includes('每 2–4 章'), '大纲提示词应给主动性频率')
 assert.ok(OUTLINE_SYSTEM_PROMPT.includes('主动选择'), '应要求主角主动选择')
-assert.ok(OUTLINE_SYSTEM_PROMPT.includes('有明确代价'), '主动选择应有代价')
+assert.ok(OUTLINE_SYSTEM_PROMPT.includes('有明确结果/风险'), '主动选择应有明确结果或风险')
 assert.ok(OUTLINE_SYSTEM_PROMPT.includes('连续 3 章以上'), '应定义连续被动阈值')
 assert.ok(OUTLINE_SYSTEM_PROMPT.includes('连续两章同一手段'), '应定义重复升级阈值')
-assert.ok(OUTLINE_SYSTEM_PROMPT.includes('新信息、新代价或新阻力'), '重复必须升级')
+assert.ok(OUTLINE_SYSTEM_PROMPT.includes('新信息、新结果或新阻力'), '重复必须升级')
 assert.ok(OUTLINE_SYSTEM_PROMPT.includes('不强制每章'), 'agency 应为可选字段')
 assert.ok(OUTLINE_AUDIT_SYSTEM_PROMPT.includes('主角被动判定'), '审核应含主角被动判定')
 assert.ok(OUTLINE_AUDIT_SYSTEM_PROMPT.includes('连续 3 章以上'), '审核应含连续被动阈值')
