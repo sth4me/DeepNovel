@@ -2491,7 +2491,7 @@ window.__ModuleLoader__.load({
                       ? h(ReferencesView, { root, setToast, state, run, busy })
                     : tab === 'outline' || tab === 'chapters'
                       ? h(ChapterWorkspace, {
-                          state, root, run, busy, setToast,
+                          state, root, run, busy, running, setToast,
                           focusChapter,
                           mode: 'chapters',
                           setTab,
@@ -3809,7 +3809,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function ChapterWorkspace({ state, root, run, busy, setToast, focusChapter, mode, setTab, openChapter, openOutline, onSelectChapter, runIssueAction, showIssuesModal }) {
+    function ChapterWorkspace({ state, root, run, busy, running, setToast, focusChapter, mode, setTab, openChapter, openOutline, onSelectChapter, runIssueAction, showIssuesModal }) {
       const [collapsedVolumes, setCollapsedVolumes] = useState({})
       const [volumeDialog, setVolumeDialog] = useState(null)
       const [moveChapter, setMoveChapter] = useState(null)
