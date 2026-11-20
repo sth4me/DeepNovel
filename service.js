@@ -1728,10 +1728,10 @@ export class NovelWriterService {
     const providers = this.ctx.llm.listProviders?.() ?? []
     const defaultSelection = this.defaultSelection()
     const models = {}
-    for (const provider of providers.slice(0, 8)) {
+    for (const provider of providers) {
       const list = await this.ctx.llm.listModels(provider.id).catch(() => [])
       models[provider.id] = await Promise.all(
-        list.slice(0, 20).map(async (model) => {
+        list.map(async (model) => {
           const info = await this.modelInfoRaw(provider.id, model.id)
           return { ...model, reasoning: info?.reasoning ?? null }
         }),

@@ -1,5 +1,6 @@
 ## Unreleased
 
+- **模型目录去掉截断**：`modelCatalog` 原先只取前 8 个 provider、每个 provider 前 20 个模型，导致 dsh-opencode-go 更新后新增的模型（如 `gemini-4-argon`，该 provider 共 31 个模型）在插件模型列表里看不到；现在返回全部 provider 与全部模型。
 - **一句话定文风**：文风页顶部新增“一句话描述 → 生成完整文风契约”。生成结果包含叙述声音、用词、意象、感官侧重、对白方式、节奏、章标题风格、must/never/adjust、禁用词与 AI 句式，以及 2 段示例；先预览，采用后填入字段，可继续微调再保存/确认。生成不直接落盘（`style-generate`），字段白名单过滤，模型无有效输出时报错。
 - 新增 `test-style-brief`：覆盖字段过滤、不落盘、空结果报错。
 
