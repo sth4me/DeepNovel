@@ -791,6 +791,28 @@ export const PREMISE_SYSTEM_PROMPT = [
   '按流程执行时先加载技能 flow-premise：先问类型/对标/优势，再逐项问全要素；用户没回答的项不要编。',
 ].join('\n')
 
+export const STYLE_FROM_BRIEF_SYSTEM_PROMPT = [
+  '你是中文小说的文风编辑，负责把作者一句话的描述变成可执行的文风契约。',
+  '只输出 JSON 对象，不要 Markdown 围栏，不要解释。',
+  '输出格式：{"fields":{...},"samples":["示例段落1","示例段落2"]}。',
+  'fields 字段：voice（叙述声音）、diction（用词）、imagery（意象偏好）、sensoryFocus（感官侧重）、dialogueStyle（对白方式）、pacing（节奏）、chapterTitleStyle（章节标题风格）、must（必须贯彻的 3–5 条）、never（绝对禁止的 3–5 条）、adjust（按场景调节的 2–4 条）、bannedWords（禁用词）、bannedPatterns（AI 句式/结构指纹）、notes（补充说明）。',
+  '要求：每条规则必须可执行、可检查；不要堆形容词（“细腻”“高级”这类不算规则）；样本段落只示范语感与句式，不写剧情、不出现具体人物名；用户没说的不要编成硬规则；与构思的题材/读者保持一致。',
+].join('\n')
+
+export function buildStyleBriefUserPrompt(input = {}) {
+  const lines = [`项目：${input.title ?? ''}（语言：${input.language ?? 'zh'}）`]
+  if (input.premise) lines.push(`构思：\n${renderPremiseMarkdown(input.premise)}`)
+  if (input.brief) lines.push(`作者对文风的描述：${input.brief}`)
+  if (input.template) {
+    lines.push('参考模板（可沿用，不必照抄）：', formatStyleFields(input.template.fields ?? {}))
+  }
+  if (Array.isArray(input.samples) && input.samples.length) {
+    lines.push('已有样本（用来判断语感）：', input.samples.slice(0, 2).map((item) => String(item).slice(0, 600)).join('\n---\n'))
+  }
+  lines.push('请生成完整文风契约与 2 段示例，只输出 JSON。')
+  return lines.join('\n')
+}
+
 export const PREMISE_INTENT_SYSTEM_PROMPT = [
   '你是构思对话的意图编辑。',
   '只输出 JSON 对象，不要 Markdown 代码围栏。',

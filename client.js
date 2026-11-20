@@ -9104,17 +9104,85 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
         for (const key of STRING_FIELD_KEYS) next[key] = cleanString(next[key])
         return next
       }
+      const [styleBrief, setStyleBrief] = useState('')
+      const [styleGenerated, setStyleGenerated] = useState(null)
+      const [styleGenerating, setStyleGenerating] = useState(false)
+      const generateStyle = async () => {
+        const brief = styleBrief.trim()
+        if (!brief || styleGenerating || busy) return
+        setStyleGenerating(true)
+        try {
+          const data = await run('style-generate', { brief }, { silent: true })
+          if (data?.fields && Object.keys(data.fields).length) {
+            setStyleGenerated({ fields: data.fields, samples: Array.isArray(data.samples) ? data.samples : [] })
+          } else {
+            setToast?.('没有生成可用的文风，换个描述再试')
+          }
+        } catch (error) {
+          setToast?.(String(error?.message ?? error))
+        } finally {
+          setStyleGenerating(false)
+        }
+      }
+      const adoptStyle = () => {
+        if (!styleGenerated) return
+        setFields((prev) => ({ ...prev, ...styleGenerated.fields }))
+        if (styleGenerated.samples.length) setSampleText(styleGenerated.samples.join('\n\n'))
+        setStyleGenerated(null)
+        setToast?.('已填入文风契约，可微调后保存')
+      }
       const buildFields = () => normalizeFields(fields)
       const dirty = JSON.stringify(buildFields()) !== JSON.stringify(normalizeFields(contract.fields))
       const orderedTemplates = [...templates].sort((a, b) => styleGroupRank(a.group) - styleGroupRank(b.group))
       return h('div', null,
         h(StepIntro, {
           eyebrow: '03 / 文风',
-          title: '让文字有确定的质感',
+          title: '一句话定文风',
           status: contract.status,
-          desc: '模板只是起点。把视角、节奏、句长和禁忌调到你想要的样子，再确认成这个项目的契约。',
-          hints: ['套用一个模板作为起点', '微调节奏、语言与禁忌', '保存并确认文风'],
+          desc: '用一句话描述你想要的感觉，自动生成完整契约（叙述声音、节奏、对白、禁忌与示例），再按需微调；模板只是起点。',
+          hints: ['一句话描述想要的文风', '采用生成结果或套模板', '微调后保存并确认'],
         }),
+        h('div', { className: 'nw-card nw-draft-card' },
+          h('h3', { className: 'nw-h3' }, '一句话定文风'),
+          h('p', { className: 'nw-muted' }, '例：冷硬克制的第三人称，短句，信息藏在对话里，章末留未解问题。'),
+          h('div', { className: 'nw-draft-input-row' },
+            h('input', {
+              className: 'nw-input',
+              placeholder: '描述你想要的感觉，例如：轻松吐槽向的都市，短句为主，对白多，节奏快',
+              value: styleBrief,
+              disabled: styleGenerating || busy,
+              onChange: (event) => setStyleBrief(event.target.value),
+              onKeyDown: (event) => { if (event.key === 'Enter') generateStyle() },
+            }),
+            h('button', { type: 'button', className: 'nw-btn primary', disabled: styleGenerating || busy || !styleBrief.trim(), onClick: generateStyle }, styleGenerating ? '生成中…' : '生成文风'),
+          ),
+          styleGenerated
+            ? h('div', { className: 'nw-draft-diff', style: { marginTop: '10px' } },
+                h('div', { className: 'nw-draft-diff-head' },
+                  h('div', { className: 'nw-eyebrow' }, '生成结果预览'),
+                  h('span', { className: 'nw-muted' }, '采用后会填入下方字段，可继续修改'),
+                ),
+                h('div', { style: { display: 'grid', gap: '4px', fontSize: '13px', lineHeight: 1.7 } },
+                  styleGenerated.fields.voice ? h('div', null, `叙述声音：${styleGenerated.fields.voice}`) : null,
+                  styleGenerated.fields.pacing ? h('div', null, `节奏：${styleGenerated.fields.pacing}`) : null,
+                  styleGenerated.fields.dialogueStyle ? h('div', null, `对白：${styleGenerated.fields.dialogueStyle}`) : null,
+                  Array.isArray(styleGenerated.fields.must) && styleGenerated.fields.must.length
+                    ? h('div', null, `必须：${styleGenerated.fields.must.slice(0, 4).join('；')}`)
+                    : null,
+                  Array.isArray(styleGenerated.fields.never) && styleGenerated.fields.never.length
+                    ? h('div', null, `禁止：${styleGenerated.fields.never.slice(0, 4).join('；')}`)
+                    : null,
+                  styleGenerated.samples.length
+                    ? h('pre', { className: 'nw-draft-diff-text', style: { marginTop: '6px' } }, styleGenerated.samples[0])
+                    : null,
+                ),
+                h('div', { className: 'nw-actions', style: { marginTop: '10px' } },
+                  h('button', { type: 'button', className: 'nw-btn primary', disabled: busy, onClick: adoptStyle }, '采用并填入'),
+                  h('button', { type: 'button', className: 'nw-btn ghost', onClick: () => setStyleGenerated(null) }, '撤销'),
+                ),
+              )
+            : null,
+        ),
         h('div', { className: 'nw-card' },
           h('div', { className: 'nw-row' },
             h('h3', { className: 'nw-h3' }, '文风契约'),

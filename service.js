@@ -113,7 +113,8 @@ import {
   buildPremiseUserPrompt,
   findStyleTemplate,
   listStyleTemplates,
-} from './templates.js'
+  STYLE_FROM_BRIEF_SYSTEM_PROMPT,
+  buildStyleBriefUserPrompt,} from './templates.js'
 
 const MARKER = 'story/project.json'
 const LAYOUT_VERSION = 1
@@ -3354,6 +3355,47 @@ export class NovelWriterService {
     }
     await this.writeJson(agent, 'story/style/contract.json', next)
     return next
+  }
+
+  /** 一句话生成文风契约（不落盘，前端预览后采用/保存）。 */
+  async generateStyleFromBrief(agent, options = {}, signal) {
+    await this.assertInitialized(agent)
+    const project = await this.readJson(agent, this.marker)
+    const premise = await this.readJson(agent, 'story/premise.json').catch(() => null)
+    const template = options.templateId
+      ? (this.styleTemplates().templates ?? []).find((item) => item.id === options.templateId) ?? null
+      : null
+    const system = await this.systemFor(agent, 'style', STYLE_FROM_BRIEF_SYSTEM_PROMPT)
+    const userText = buildStyleBriefUserPrompt({
+      title: project?.title,
+      language: project?.language ?? 'zh',
+      premise: premise?.chosen ?? premise?.draft ?? null,
+      brief: String(options.brief ?? '').trim(),
+      template,
+      samples: Array.isArray(options.samples) ? options.samples : [],
+    })
+    const generated = await this.callJsonModel(agent, {
+      kind: 'style.fromBrief',
+      task: 'style',
+      system,
+      messages: [{ role: 'user', content: [{ type: 'text', text: userText }] }],
+      signal,
+      temperature: 0.7,
+    })
+    const parsed = generated.parsed && typeof generated.parsed === 'object' ? generated.parsed : {}
+    const rawFields = parsed.fields && typeof parsed.fields === 'object' ? parsed.fields : parsed
+    const fields = {}
+    for (const key of ['voice', 'diction', 'imagery', 'sensoryFocus', 'dialogueStyle', 'pacing', 'chapterTitleStyle', 'notes']) {
+      if (rawFields[key] != null) fields[key] = String(rawFields[key])
+    }
+    for (const key of ['must', 'never', 'adjust', 'bannedWords', 'bannedPatterns']) {
+      if (Array.isArray(rawFields[key])) fields[key] = rawFields[key].map((item) => String(item)).filter(Boolean).slice(0, 12)
+    }
+    const samples = Array.isArray(parsed.samples)
+      ? parsed.samples.map((item) => String(item)).filter(Boolean).slice(0, 2)
+      : []
+    if (Object.keys(fields).length === 0) throw new Error('模型没有返回可用的文风字段')
+    return { fields, samples, runId: generated.runId, usage: generated.usage }
   }
 
   async updateStyleFields(agent, fields = {}) {

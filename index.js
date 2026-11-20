@@ -1114,6 +1114,12 @@ export function apply(ctx) {
         })
       case 'style-commit':
         return service.commitStyle(agent, { fields: params.fields })
+      case 'style-generate':
+        return service.generateStyleFromBrief(agent, {
+          brief: params.brief,
+          templateId: params.templateId,
+          samples: params.samples,
+        }, signal)
       case 'style-update':
         return service.updateStyleFields(agent, params.fields ?? {})
       case 'style-save-template':
