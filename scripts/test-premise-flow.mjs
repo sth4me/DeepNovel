@@ -81,16 +81,9 @@ const confirmed = await service.commitPremiseDraft(project, {
 assert.equal(confirmed.status, 'confirmed')
 assert.ok(confirmed.chosenHash)
 assert.equal((await service.readJson(project, 'story/premise.json')).draft, null, '确认后应清空草稿')
-await assert.rejects(
-  () => service.commitPremiseDraft(project, { fields: { title: '覆盖尝试', premise: '不应写入' } }),
-  /构思已确认/,
-  '已确认后再次确认应被拒绝',
-)
-await assert.rejects(
-  () => service.updatePremise(project, { title: '改标题' }),
-  /构思已确认/,
-  '确认后不允许直接修改构思',
-)
+
+const editable = await service.updatePremise(project, { protagonist: '沈砚（改）' })
+assert.equal(editable.chosen.protagonist, '沈砚（改）', '还没生成下游内容时，已确认构思允许直接修改')
 
 // 基于已确认构思新建书：复制构思与文风
 await service.writeJson(project, 'story/style/contract.json', { status: 'confirmed', fields: { pov: 'third-limited' } })
@@ -113,6 +106,11 @@ await service.writeJson(project, 'story/plot/outline.json', {
 })
 await service.saveChapterText(project, { number: 1, text: '第一章正文' })
 await service.writeJson(project, 'story/bible/entries.json', { status: 'confirmed', characters: [{ id: 'c1', name: '沈砚' }], locations: [], rules: [], factions: [], items: [] })
+await assert.rejects(
+  () => service.commitPremiseDraft(project, { fields: { title: '有下游时覆盖', premise: '不应写入' } }),
+  /已生成下游内容/,
+  '已有下游内容时不允许重新确认覆盖',
+)
 const reset = await service.resetPremiseDownstream(project)
 assert.equal(reset.removedChapters, 2, '应统计被删除的章节数')
 assert.ok(!existsSync(join(project, 'story', 'plot')), '应删除大纲目录')

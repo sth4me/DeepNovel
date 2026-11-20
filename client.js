@@ -8726,6 +8726,13 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
       )
 
       if (confirmed) {
+        const downstreamChapters = Array.isArray(state.chapters) ? state.chapters.length : 0
+        const upstreamChapters = (state.outline?.volumes ?? []).flatMap((volume) => volume.chapters ?? []).length
+        const bibleEntries = state.bible
+          ? ['characters', 'locations', 'rules', 'factions', 'items']
+              .reduce((total, key) => total + (Array.isArray(state.bible[key]) ? state.bible[key].length : 0), 0)
+          : 0
+        const hasDownstream = downstreamChapters > 0 || upstreamChapters > 0 || bibleEntries > 0
         return h('div', { className: 'nw-premise-page' },
           h(StepIntro, {
             eyebrow: '02 / 构思',
@@ -8745,6 +8752,25 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
             readingCard('主角', chosen?.protagonist),
             h('div', { className: 'nw-actions', style: { marginTop: '10px' } },
               h('button', { type: 'button', className: 'nw-btn primary', disabled: busy, onClick: () => goTo('style') }, '继续：设置文风'),
+              h('button', {
+                type: 'button',
+                className: 'nw-btn',
+                disabled: busy || working || hasDownstream,
+                title: hasDownstream
+                  ? '已经生成了设定/大纲/章节，不能直接撤销确认；请用下方「重置构思并删除下游」'
+                  : '还没有生成下游内容，可以直接撤销确认、继续修改',
+                onClick: async () => {
+                  setWorking(true)
+                  try {
+                    await run('premise-revert-confirm', {}, { silent: true, throwOnError: true })
+                    setToast?.('已撤销确认，可以继续修改构思')
+                  } catch (error) {
+                    setToast?.(String(error?.message ?? error))
+                  } finally {
+                    setWorking(false)
+                  }
+                },
+              }, '撤销确认，继续修改'),
             ),
           ),
           h('div', { className: 'nw-card' },

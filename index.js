@@ -1093,6 +1093,8 @@ export function apply(ctx) {
           pending: params.pending,
           versions: params.versions,
         })
+      case 'premise-revert-confirm':
+        return service.revertPremiseConfirmation(agent)
       case 'premise-confirm-draft':
         return service.commitPremiseDraft(agent, { fields: params.fields })
       case 'premise-reset-downstream':

@@ -2930,7 +2930,11 @@ export class NovelWriterService {
     const premise = await this.readJson(agent, 'story/premise.json')
     if (!premise?.chosen) throw new Error('还没有已确认的构思可供修改')
     if (premise.status === 'confirmed') {
-      throw new Error('构思已确认，不能直接修改：要换构思请「基于此新建一本书」，或先「重置构思」（会删除已有的设定/大纲/章节）')
+      const downstream = await this.premiseDownstream(agent)
+      if (downstream.hasDownstream) {
+        throw new Error('构思已确认且已生成下游内容，不能直接修改：请「基于此新建一本书」，或先「重置构思」（会删除已有的设定/大纲/章节）')
+      }
+      // 还没有下游内容：允许直接改
     }
     const chosen = {
       id: premise.chosen.id,
@@ -3038,12 +3042,76 @@ export class NovelWriterService {
     return { saved: true, draft }
   }
 
+  /** 构思下游生成情况：有无设定/大纲/章节。用于判断“确认后能否直接改”。 */
+  async premiseDownstream(agent) {
+    const outline = await this.readJson(agent, 'story/plot/outline.json').catch(() => null)
+    const outlineChapters = (outline?.volumes ?? []).flatMap((volume) => volume.chapters ?? []).length
+    const bible = await this.readBible(agent).catch(() => null)
+    const bibleEntries = bible
+      ? ['characters', 'locations', 'rules', 'factions', 'items']
+          .reduce((total, key) => total + (Array.isArray(bible[key]) ? bible[key].length : 0), 0)
+      : 0
+    const cwd = await this.cwd(agent)
+    let chapterDirs = 0
+    try {
+      chapterDirs = (await readdir(join(cwd, 'story', 'chapters'))).length
+    } catch {
+      chapterDirs = 0
+    }
+    return {
+      outlineChapters,
+      bibleEntries,
+      chapterDirs,
+      hasDownstream: outlineChapters > 0 || bibleEntries > 0 || chapterDirs > 0,
+    }
+  }
+
+  /** 撤销确认：只有还没生成下游内容时才允许，把 chosen 退回草稿。 */
+  async revertPremiseConfirmation(agent) {
+    await this.assertInitialized(agent)
+    const premise = await this.readJson(agent, 'story/premise.json')
+    if (!premise?.chosen) throw new Error('当前没有已确认的构思')
+    const downstream = await this.premiseDownstream(agent)
+    if (downstream.hasDownstream) {
+      throw new Error(`已有下游内容（${downstream.outlineChapters} 章章纲、${downstream.bibleEntries} 条设定、${downstream.chapterDirs} 个章节目录），不能直接撤销确认；请用「重置构思并删除下游」或新建一本书`)
+    }
+    const draft = {
+      title: premise.chosen.title ?? '',
+      premise: premise.chosen.premise ?? '',
+      protagonist: premise.chosen.protagonist ?? '',
+      reader: premise.chosen.reader ?? '',
+      conflict: premise.chosen.conflict ?? '',
+      genre: Array.isArray(premise.chosen.genre) ? premise.chosen.genre : [],
+      length: {
+        chapters: Number(premise.chosen.length?.chapters ?? 12) || 12,
+        wordsPerChapter: Number(premise.chosen.length?.wordsPerChapter ?? 2500) || 2500,
+      },
+      answers: premise.chosen.answers ?? {},
+      interviewDone: true,
+      updatedAt: now(),
+    }
+    await this.writeJson(agent, 'story/premise.json', {
+      ...premise,
+      status: 'candidate',
+      chosen: null,
+      chosenHash: null,
+      confirmedAt: null,
+      draft,
+      updatedAt: now(),
+    })
+    return { reverted: true, downstream }
+  }
+
   /** 确认一份草稿（不依赖候选列表），确认后构思锁定。 */
   async commitPremiseDraft(agent, options = {}) {
     await this.assertInitialized(agent)
     const previous = await this.readJson(agent, 'story/premise.json').catch(() => null)
     if (previous?.status === 'confirmed' && previous?.chosen) {
-      throw new Error('构思已确认，不能再次覆盖确认：要换构思请先「重置构思并删除下游」，或基于当前构思新建一本书')
+      const downstream = await this.premiseDownstream(agent)
+      if (downstream.hasDownstream) {
+        throw new Error('构思已确认且已生成下游内容：要改构思请先「重置构思并删除下游」，或基于当前构思新建一本书')
+      }
+      // 还没有下游内容：允许直接重新确认（等同于修改构思）
     }
     const fields = options.fields && typeof options.fields === 'object' ? options.fields : {}
     const premiseText = String(fields.premise ?? '').trim()
