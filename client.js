@@ -8429,10 +8429,18 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
         lastConfirmedRef.current = confirmed
       }, [confirmed, chosenId])
 
-      // 未确认草稿自动保存（防抖），重启/刷新后恢复
+      // 未确认草稿自动保存（防抖）：挂载后不立刻写盘，只有内容真正变化才保存，避免空字段覆盖已有草稿
+      const lastSavedSnapshotRef = useRef(null)
       useEffect(() => {
         if (confirmed || !state.projectRoot) return undefined
+        const snapshot = JSON.stringify({ fields, refId, answers, interviewIndex, interviewDone, pending: pending?.draft ?? null })
+        if (lastSavedSnapshotRef.current === null) {
+          lastSavedSnapshotRef.current = snapshot
+          return undefined
+        }
+        if (lastSavedSnapshotRef.current === snapshot) return undefined
         const timer = setTimeout(() => {
+          lastSavedSnapshotRef.current = snapshot
           runProjectAction(state.projectRoot, 'premise-save-draft', {
             fields,
             referenceId: refId || null,
