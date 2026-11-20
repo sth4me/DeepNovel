@@ -6,7 +6,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { deflateRawSync } from 'node:zlib'
 import { CRAFT_CARDS } from './craft.js'
-import { FLOW_SKILLS, flowSkillBody, flowSkillReferences } from './flow-skills.js'
+import { FLOW_SKILLS, flowSkillBody, flowSkillReference, flowSkillReferences } from './flow-skills.js'
 import { BUILTIN_REFERENCE_SKILLS } from './builtin-skills.js'
 import {
   craftCardIdFromSkill,
@@ -5615,6 +5615,22 @@ export class NovelWriterService {
   }
 
   /** 读取技能全文：内置返回卡片正文（带适配性提示），项目/全局导入返回 SKILL.md 正文。 */
+  /** 读取流程技能的某篇深入资料。 */
+  async readSkillReference(agent, options = {}) {
+    const skillName = String(options.skill ?? '').trim()
+    const referenceName = String(options.name ?? '').trim()
+    const reference = flowSkillReference(skillName, referenceName)
+    if (!reference) throw new Error(`找不到技能资料：${skillName}/${referenceName}`)
+    const limit = 20000
+    return {
+      skill: reference.skill,
+      name: reference.name,
+      title: reference.title,
+      content: reference.content.slice(0, limit),
+      truncated: reference.content.length > limit,
+    }
+  }
+
   async readSkill(agent, name, scope) {
     const cwd = await this.cwd(agent)
     const skillName = String(name ?? '').trim()

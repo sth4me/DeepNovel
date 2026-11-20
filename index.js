@@ -1176,6 +1176,8 @@ export function apply(ctx) {
         return service.toggleSkill(agent, { name: params.name, enabled: params.enabled !== false })
       case 'skill-delete':
         return service.deleteSkill(agent, { name: params.name, scope: params.scope })
+      case 'skill-reference':
+        return service.readSkillReference(agent, { skill: params.skill, name: params.name })
       case 'skill-read':
         return service.readSkill(agent, params.name, params.scope)
       case 'skill-import':

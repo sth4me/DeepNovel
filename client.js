@@ -3957,6 +3957,76 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function PrewriteButton({ number, root, act, busy }) {
+      const [open, setOpen] = useState(false)
+      const [fields, setFields] = useState([
+        { key: 'viewpoint', label: '本章视角' },
+        { key: 'scene', label: '开场场景' },
+        { key: 'goal', label: '本章推进' },
+        { key: 'hook', label: '章末钩子' },
+        { key: 'avoid', label: '本章禁忌' },
+      ])
+      const [values, setValues] = useState({})
+      const [working, setWorking] = useState(false)
+      const openDialog = async () => {
+        setOpen(true)
+        try {
+          const data = await runProjectAction(root, 'skills-list', {})
+          const flow = (data?.skills ?? []).find((item) => item.name === 'flow-draft')
+          if (Array.isArray(flow?.elements) && flow.elements.length) {
+            setFields(flow.elements.map((item) => ({ key: item.key, label: item.label })))
+          }
+        } catch {
+          // 读取失败用默认清单
+        }
+      }
+      const submit = async () => {
+        const parts = fields
+          .map((field) => [field.label, String(values[field.key] ?? '').trim()])
+          .filter(([, value]) => value)
+          .map(([label, value]) => `${label}：${value}`)
+        const instruction = parts.length ? `【本章口径】\n${parts.join('\n')}` : undefined
+        setWorking(true)
+        try {
+          await act('chapter-draft', { number, instruction })
+          setOpen(false)
+          setValues({})
+        } finally {
+          setWorking(false)
+        }
+      }
+      return h('span', { style: { display: 'inline-flex' } },
+        h('button', {
+          type: 'button',
+          className: 'nw-btn',
+          disabled: busy,
+          title: '开写前按 flow-draft 的口径问清本章：视角、场景、推进、钩子、禁忌',
+          onClick: openDialog,
+        }, '开写前检查'),
+        open
+          ? h('div', { className: 'nw-modal-backdrop', onClick: () => setOpen(false) },
+              h('div', { className: 'nw-modal', style: { width: 'min(560px, 94vw)' }, onClick: (event) => event.stopPropagation() },
+                h('h3', { className: 'nw-h3' }, `第 ${number} 章 · 开写前口径`),
+                h('p', { className: 'nw-muted' }, '填了的口径会作为本章硬约束传给生成；留空则不限制。'),
+                fields.map((field) => h('div', { key: field.key, className: 'nw-field' },
+                  h('label', { className: 'nw-label' }, field.label),
+                  h('input', {
+                    className: 'nw-input',
+                    value: values[field.key] ?? '',
+                    disabled: working,
+                    onChange: (event) => setValues((prev) => ({ ...prev, [field.key]: event.target.value })),
+                  }),
+                )),
+                h('div', { className: 'nw-actions', style: { justifyContent: 'flex-end' } },
+                  h('button', { type: 'button', className: 'nw-btn', disabled: working, onClick: () => setOpen(false) }, '取消'),
+                  h('button', { type: 'button', className: 'nw-btn primary', disabled: working, onClick: submit }, working ? '生成中…' : '按此口径生成'),
+                ),
+              ),
+            )
+          : null,
+      )
+    }
+
 function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onOpenOutline, onSelectChapter, runIssueAction, showIssuesModal, onEditVolumeGoal }) {
       const lockMsg = (action, params) => lockBlockedMessage(action, params, state)
       const allChapters = state.chapters ?? []
@@ -4827,6 +4897,7 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
                       title: lockMsg('chapter-approve', { number: selected }) ?? '按当前正文重新生成摘要与状态（编辑后建议点一次）',
                       onClick: () => act('chapter-approve', { number: selected }),
                     }, '更新摘要/状态') : null,
+                    h(PrewriteButton, { number: selected, root, act, busy }),
                     h('button', {
                       type: 'button',
                       className: hasDraft ? 'nw-btn' : 'nw-btn primary',
@@ -5572,6 +5643,7 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
       const unknownGroups = [...new Set(catalog.map((entry) => groupOf(entry)).filter((group) => !GROUP_ORDER.includes(group)))]
       const [groupFilter, setGroupFilter] = useState('all')
       const [preview, setPreview] = useState(null)
+      const [refPreview, setRefPreview] = useState(null)
       const visibleCatalog = groupFilter === 'all' ? catalog : catalog.filter((entry) => groupOf(entry) === groupFilter)
       const togglePreview = async (entry) => {
         if (!entry?.key) return
@@ -6240,8 +6312,36 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
                   ),
                   skill?.description ? h('div', { className: 'nw-muted', style: { marginTop: '2px' } }, skill.description) : null,
                   Array.isArray(skill?.references) && skill.references.length
-                    ? h('div', { className: 'nw-muted', style: { marginTop: '2px', fontSize: '11px' } },
-                        `深入资料：${skill.references.map((item) => item.title || item.name).join('、')}（用 novel_skill 按需读取）`)
+                    ? h('div', { style: { marginTop: '4px', display: 'flex', gap: '4px', flexWrap: 'wrap', alignItems: 'center' } },
+                        h('span', { className: 'nw-muted', style: { fontSize: '11px' } }, '深入资料：'),
+                        skill.references.map((item) => h('button', {
+                          key: item.name,
+                          type: 'button',
+                          className: 'nw-btn ghost',
+                          style: { fontSize: '11px' },
+                          disabled: busy,
+                          onClick: async () => {
+                            setRefPreview({ skill: skill.name, name: item.name, title: item.title || item.name, loading: true, content: '' })
+                            try {
+                              const data = await run('skill-reference', { skill: skill.name, name: item.name }, { silent: true })
+                              setRefPreview({ skill: skill.name, name: item.name, title: item.title || item.name, loading: false, content: String(data?.content ?? '') })
+                            } catch (error) {
+                              setRefPreview({ skill: skill.name, name: item.name, title: item.title || item.name, loading: false, content: String(error?.message ?? error) })
+                            }
+                          },
+                        }, item.title || item.name)),
+                      )
+                    : null,
+                  refPreview && refPreview.skill === skill?.name
+                    ? h('div', { style: { marginTop: '6px', borderTop: '1px solid var(--dsw-alias-border-l1)', paddingTop: '6px' } },
+                        h('div', { className: 'nw-row' },
+                          h('span', { className: 'nw-eyebrow' }, `资料：${refPreview.title}`),
+                          h('button', { type: 'button', className: 'nw-btn ghost', style: { marginLeft: 'auto' }, onClick: () => setRefPreview(null) }, '关闭'),
+                        ),
+                        refPreview.loading
+                          ? h('div', { className: 'nw-muted' }, '读取中…')
+                          : h('pre', { className: 'nw-pre', style: { maxHeight: '320px', whiteSpace: 'pre-wrap' } }, refPreview.content),
+                      )
                     : null,
                   expanded
                     ? h('div', { style: { marginTop: '6px' } },

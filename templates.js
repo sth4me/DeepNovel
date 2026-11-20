@@ -1207,6 +1207,8 @@ export function renderPremiseMarkdown(premise = {}) {
   if (premise.title) lines.push(`故事标题：${premise.title}`)
   if (premise.premise) lines.push(`故事核心：${premise.premise}`)
   if (premise.protagonist) lines.push(`主角：${premise.protagonist}`)
+  if (premise.reader) lines.push(`目标读者：${premise.reader}`)
+  if (premise.conflict) lines.push(`核心冲突：${premise.conflict}`)
   const genre = asList(premise.genre)
   if (genre.length) lines.push(`题材：${genre.join('、')}`)
   return lines.join('\n')
