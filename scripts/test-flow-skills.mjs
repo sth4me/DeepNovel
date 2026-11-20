@@ -27,6 +27,7 @@ assert.ok(detail.content.length > 1500, '正文应有足够内容')
 
 const references = flowSkillReferences(flowSkillByName('flow-premise'))
 assert.deepEqual(references.map((item) => item.name).sort(), [
+  'audience-fit',
   'genre-map',
   'hook-and-pacing',
   'interview-questions',

@@ -8253,6 +8253,8 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
         title: initialDraft.title ?? '',
         premise: initialDraft.premise ?? '',
         protagonist: initialDraft.protagonist ?? '',
+        reader: initialDraft.reader ?? '',
+        conflict: initialDraft.conflict ?? '',
         genre: Array.isArray(initialDraft.genre) ? initialDraft.genre : [],
         length: {
           chapters: Number(initialDraft.length?.chapters ?? 12) || 12,
@@ -8281,6 +8283,8 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
             title: chosen.title ?? '',
             premise: chosen.premise ?? '',
             protagonist: chosen.protagonist ?? '',
+            reader: chosen.reader ?? '',
+            conflict: chosen.conflict ?? '',
             genre: Array.isArray(chosen.genre) ? chosen.genre : [],
             length: {
               chapters: Number(chosen.length?.chapters ?? 12) || 12,
@@ -8289,7 +8293,7 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
           })
         } else if (lastConfirmedRef.current && !confirmed && !chosen) {
           // 从“已确认”被重置回草稿：清空本地草稿
-          setFields({ title: '', premise: '', protagonist: '', genre: [], length: { chapters: 12, wordsPerChapter: 2500 } })
+          setFields({ title: '', premise: '', protagonist: '', reader: '', conflict: '', genre: [], length: { chapters: 12, wordsPerChapter: 2500 } })
           setPending(null)
           setVersions([])
           setRefId('')
@@ -8553,7 +8557,6 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
                 if (element.kind === 'pair') {
                   return Number(fields.length?.chapters) > 0 && Number(fields.length?.wordsPerChapter) > 0
                 }
-                if (element.key === 'reader' || element.key === 'conflict') return true
                 return Boolean(String(fields[element.key] ?? '').trim())
               }
               const checks = Array.isArray(elements) && elements.length
@@ -8630,6 +8633,28 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
               disabled: working,
               onChange: (event) => update('premise', event.target.value),
             }),
+          ),
+          h('div', { className: 'nw-grid-2' },
+            h('div', { className: 'nw-field' },
+              h('label', { className: 'nw-label' }, '目标读者（可选）'),
+              h('input', {
+                className: 'nw-input',
+                placeholder: '如：男频 20–30，追爽感与升级',
+                value: fields.reader ?? '',
+                disabled: working,
+                onChange: (event) => update('reader', event.target.value),
+              }),
+            ),
+            h('div', { className: 'nw-field' },
+              h('label', { className: 'nw-label' }, '核心冲突（可选）'),
+              h('input', {
+                className: 'nw-input',
+                placeholder: '如：查清真相就会毁掉养父',
+                value: fields.conflict ?? '',
+                disabled: working,
+                onChange: (event) => update('conflict', event.target.value),
+              }),
+            ),
           ),
           h('div', { className: 'nw-grid-2' },
             h('div', { className: 'nw-field' },

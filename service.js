@@ -6,7 +6,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { deflateRawSync } from 'node:zlib'
 import { CRAFT_CARDS } from './craft.js'
-import { FLOW_SKILLS, flowSkillReferences } from './flow-skills.js'
+import { FLOW_SKILLS, flowSkillBody, flowSkillReferences } from './flow-skills.js'
 import { BUILTIN_REFERENCE_SKILLS } from './builtin-skills.js'
 import {
   craftCardIdFromSkill,
@@ -2988,6 +2988,8 @@ export class NovelWriterService {
       title: String(source.title ?? ''),
       premise: String(source.premise ?? ''),
       protagonist: String(source.protagonist ?? ''),
+      reader: String(source.reader ?? ''),
+      conflict: String(source.conflict ?? ''),
       genre: Array.isArray(source.genre) ? source.genre.map(String).filter(Boolean) : [],
       length: {
         chapters: Number(source.length?.chapters ?? 0) || 0,
@@ -3043,6 +3045,8 @@ export class NovelWriterService {
       premise: premiseText,
       genre: Array.isArray(fields.genre) ? fields.genre.map(String).filter(Boolean) : [],
       protagonist: String(fields.protagonist ?? '').trim(),
+      reader: String(fields.reader ?? '').trim(),
+      conflict: String(fields.conflict ?? '').trim(),
       length: {
         chapters: Number(fields.length?.chapters ?? 0) || 0,
         wordsPerChapter: Number(fields.length?.wordsPerChapter ?? 0) || 0,
@@ -5614,6 +5618,17 @@ export class NovelWriterService {
   async readSkill(agent, name, scope) {
     const cwd = await this.cwd(agent)
     const skillName = String(name ?? '').trim()
+    const flowSkill = FLOW_SKILLS.find((skill) => skill.name === skillName)
+    if (flowSkill) {
+      return {
+        name: flowSkill.name,
+        source: 'builtin',
+        scope: 'builtin',
+        description: flowSkill.description,
+        content: flowSkillBody(flowSkill),
+        references: flowSkillReferences(flowSkill),
+      }
+    }
     const refSkill = BUILTIN_REFERENCE_SKILLS.find((skill) => skill.name === skillName)
     if (refSkill) {
       return {
