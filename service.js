@@ -2750,7 +2750,7 @@ export class NovelWriterService {
       genre: options.genre,
       audience: options.audience,
       instruction: options.instruction,
-      chosen: premise.chosen,
+      chosen: options.draft === true ? null : premise.chosen,
       reference: options.reference,
       intent: options.intent,
       history: Array.isArray(options.history) ? options.history : [],
@@ -3041,6 +3041,10 @@ export class NovelWriterService {
   /** 确认一份草稿（不依赖候选列表），确认后构思锁定。 */
   async commitPremiseDraft(agent, options = {}) {
     await this.assertInitialized(agent)
+    const previous = await this.readJson(agent, 'story/premise.json').catch(() => null)
+    if (previous?.status === 'confirmed' && previous?.chosen) {
+      throw new Error('构思已确认，不能再次覆盖确认：要换构思请先「重置构思并删除下游」，或基于当前构思新建一本书')
+    }
     const fields = options.fields && typeof options.fields === 'object' ? options.fields : {}
     const premiseText = String(fields.premise ?? '').trim()
     if (!premiseText) throw new Error('故事核心不能为空')
@@ -3059,7 +3063,6 @@ export class NovelWriterService {
       },
       createdAt: now(),
     }
-    const previous = await this.readJson(agent, 'story/premise.json').catch(() => null)
     const next = {
       ...(previous ?? { candidates: [] }),
       status: 'confirmed',

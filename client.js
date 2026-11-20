@@ -8348,7 +8348,7 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
       const chosen = premise.chosen ?? null
       const confirmed = premise.status === 'confirmed' && Boolean(chosen)
       const savedDraft = premise.draft && typeof premise.draft === 'object' ? premise.draft : null
-      const initialDraft = chosen ?? savedDraft ?? {}
+      const initialDraft = savedDraft ?? chosen ?? {}
       const [fields, setFields] = useState(() => ({
         title: initialDraft.title ?? '',
         premise: initialDraft.premise ?? '',
@@ -8961,7 +8961,13 @@ function ChaptersWorkbench({ state, root, run, busy, setToast, focusChapter, onO
             : null,
           h('div', { className: 'nw-draft-actions' },
             h('button', { type: 'button', className: 'nw-btn', disabled: working || busy, onClick: rephrase }, '换几个写法'),
-            h('button', { type: 'button', className: 'nw-btn primary', disabled: working || busy || !String(fields.premise ?? '').trim(), onClick: confirm }, '就这个构思'),
+            h('button', {
+              type: 'button',
+              className: 'nw-btn primary',
+              disabled: working || busy || !String(fields.premise ?? '').trim(),
+              title: `确认后锁定：${fields.title || '未命名'}｜${String(fields.premise ?? '').slice(0, 60)}`,
+              onClick: confirm,
+            }, '就这个构思'),
           ),
         ),
       )

@@ -82,6 +82,11 @@ assert.equal(confirmed.status, 'confirmed')
 assert.ok(confirmed.chosenHash)
 assert.equal((await service.readJson(project, 'story/premise.json')).draft, null, '确认后应清空草稿')
 await assert.rejects(
+  () => service.commitPremiseDraft(project, { fields: { title: '覆盖尝试', premise: '不应写入' } }),
+  /构思已确认/,
+  '已确认后再次确认应被拒绝',
+)
+await assert.rejects(
   () => service.updatePremise(project, { title: '改标题' }),
   /构思已确认/,
   '确认后不允许直接修改构思',
