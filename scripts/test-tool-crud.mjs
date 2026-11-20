@@ -47,11 +47,13 @@ await assert.rejects(
   /构思已确认/,
   '确认后的构思不允许直接修改',
 )
-const draftCommitted = await service.commitPremiseDraft(project, {
-  fields: { title: '新标题', premise: '新构思', genre: ['武侠', '悬疑'], protagonist: '主角', length: { chapters: 10, wordsPerChapter: 3000 } },
-})
-assert.equal(draftCommitted.chosen.title, '新标题')
-assert.deepEqual(draftCommitted.chosen.genre, ['武侠', '悬疑'])
+await assert.rejects(
+  () => service.commitPremiseDraft(project, {
+    fields: { title: '新标题', premise: '新构思', genre: ['武侠', '悬疑'], protagonist: '主角', length: { chapters: 10, wordsPerChapter: 3000 } },
+  }),
+  /构思已确认/,
+  '已确认后不允许再次确认覆盖',
+)
 await service.deletePremise(project)
 assert.equal(await service.readJson(project, 'story/premise.json').catch(() => null), null, '构思应被删除')
 
