@@ -6324,6 +6324,7 @@ function ChaptersWorkbench({ state, root, run, busy, running, setToast, focusCha
       const [importError, setImportError] = useState('')
       const [importing, setImporting] = useState(false)
       const [importScope, setImportScope] = useState('project')
+      const [refPreview, setRefPreview] = useState(null)
       const refreshSkills = async (showToast = false) => {
         setLoading(true)
         try {
@@ -6431,12 +6432,6 @@ function ChaptersWorkbench({ state, root, run, busy, running, setToast, focusCha
                 const expanded = preview?.key === `${scopeOf(skill)}:${skill?.name}`
                 return h('div', { key: skill?.name, className: 'nw-field', style: { margin: 0, padding: '8px 10px', border: '1px solid var(--dsw-alias-border-l1)', borderRadius: '10px' } },
                   h('div', { className: 'nw-row' },
-                    h('input', {
-                      type: 'checkbox',
-                      onClick: (event) => event.stopPropagation(),
-                      checked: selectedIds.includes(item?.id),
-                      onChange: () => toggleSelected(item?.id),
-                    }),
                     h('div', { style: { minWidth: 0, display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' } },
                       h('span', { style: { fontSize: '12px', fontWeight: 600 } }, skill?.name ?? '未命名技能'),
                       scopeBadge(skill),
