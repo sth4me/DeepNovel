@@ -48,8 +48,8 @@ const outlinePrompt = templates.buildOutlineUserPrompt({
   progress: { volumeTitle: '第 1 卷', chapterNumber: 1, indexInVolume: 1, totalInVolume: 10, usedChapters: 0, remainingChapters: 9 },
 })
 assert.equal(outlinePrompt.split(TITLE).length - 1, 1, 'outline prompt 写作要求应唯一')
-assert.ok(outlinePrompt.indexOf(TITLE) < outlinePrompt.indexOf('文风契约：'), '写作要求应在文风契约之前')
 assert.ok(outlinePrompt.indexOf(TITLE) < outlinePrompt.indexOf('已确认构思'), '写作要求应在已确认构思之前')
+assert.ok(!outlinePrompt.includes('文风契约：'), '大纲提示词不应注入文风契约（文风只约束正文）')
 assert.ok(outlinePrompt.indexOf('【本次额外要求') < outlinePrompt.indexOf(TITLE), '写作要求应在额外要求之后')
 assert.ok(outlinePrompt.includes('以本要求为准'))
 

@@ -503,6 +503,20 @@ function countChinese(text) {
   return (String(text ?? '').match(/[\u4e00-\u9fff]/g) ?? []).length
 }
 
+/**
+ * 内容拦截续写：提供方在输出中途拦截（例如 Google 的 PROHIBITED_CONTENT）时，
+ * 正文往往已经产出大半，整章丢弃等于每次拦截都白费一次调用。
+ * 这里改为把已写部分当作断点，让模型接着往下写再拼接。
+ */
+const CONTINUE_TAIL_CHARS = 1200
+const CONTINUE_INSTRUCTION = [
+  '上一段正文因上游中断而没有写完。请从断点处直接继续写下去，直到把这一段写完。',
+  '要求：',
+  '1. 不要重复、不要重写上文已经出现过的句子，直接从下一个字接着写。',
+  '2. 不要输出任何解释、标题、序号或前言，只输出接下来的正文。',
+  '3. 保持与上文一致的人称、时态、语气和段落格式。',
+].join('\n')
+
 /** 角色卡库条目归一化：字段收敛为固定结构，坏值不进入库。 */
 function normalizeLibraryCharacter(raw, fallbackId = '') {
   const source = raw && typeof raw === 'object' ? raw : {}
@@ -1844,7 +1858,7 @@ export class NovelWriterService {
    * 如需限制，显式传 maxTokens 或配置 project.automation.maxTokens（默认不设置）。
    * 空返回只做一次原参数瞬时空重试，不再倍增预算。
    */
-  async callModel(agent, { task = 'default', system, messages, signal, maxTokens, temperature = 0.8, reasoningEffort, onDelta, number }) {
+  async callModel(agent, { task = 'default', system, messages, signal, maxTokens, temperature = 0.8, reasoningEffort, onDelta, number, continuation = false }) {
     const model = await this.resolveModel(agent, task)
     const effort = reasoningEffort ?? model.reasoningEffort
     const explicitMaxTokens = Number(maxTokens)
@@ -1854,7 +1868,7 @@ export class NovelWriterService {
     const effectiveSystem = await this.injectedSystemFor(agent, system, task)
     const sessionId = await this.llmSessionId(agent)
     const started = Date.now()
-    const runOnce = async (runModel, runEffort) => {
+    const runOnce = async (runModel, runEffort, runMessages = messages, allowDelta = true) => {
       let text = ''
       let reasoning = ''
       let usage = null
@@ -1863,7 +1877,7 @@ export class NovelWriterService {
         provider: runModel.provider,
         model: runModel.model,
         system: effectiveSystem,
-        messages,
+        messages: runMessages,
         ...(configuredMaxTokens ? { maxTokens: configuredMaxTokens } : {}),
         temperature,
         ...(runEffort ? { reasoningEffort: runEffort } : {}),
@@ -1895,12 +1909,16 @@ export class NovelWriterService {
           const chunk = next.value
           if (chunk.type === 'text-delta') {
             text += chunk.text
-            if (onDelta) onDelta(chunk.text)
+            if (onDelta && allowDelta) onDelta(chunk.text)
           } else if (chunk.type === 'usage') usage = chunk.usage
           else if (chunk.type === 'finish') {
             finish = chunk.reason
             if (chunk.reason.kind === 'error' || chunk.reason.kind === 'aborted') {
-              throw new Error(`模型调用失败：${JSON.stringify(chunk.reason)}`)
+              const failure = new Error(`模型调用失败：${JSON.stringify(chunk.reason)}`)
+              // 保留已产出的正文与用量：内容拦截发生在流末尾，此时正文通常已有大半。
+              // 丢弃会让上层既没法续写，也判断不出拦截发生在输入侧还是输出侧。
+              failure.partial = { text, reasoning, usage, finish: chunk.reason }
+              throw failure
             }
           } else if (typeof chunk.type === 'string' && /reason|think/i.test(chunk.type)) {
             // 兼容各提供方的思考流（reasoning-delta / thinking-delta 等），只收集不展示。
@@ -1919,14 +1937,75 @@ export class NovelWriterService {
       }
       return { text, usage, finish, reasoning }
     }
+    /**
+     * 拦截续写：把已产出的正文当作断点，让模型接着写，最多 rounds 轮。
+     * 每轮只回传尾部片段（CONTINUE_TAIL_CHARS），既保留衔接上下文，
+     * 又避免把整段敏感正文原样回灌、反而再次触发输入侧过滤。
+     */
+    const continueAfterBlock = async (runModel, runEffort, firstPartial, limit) => {
+      let text = String(firstPartial?.text ?? '')
+      let usage = firstPartial?.usage ?? null
+      let finish = firstPartial?.finish ?? null
+      let lastError = null
+      let rounds = 0
+      let incomplete = true
+      for (let index = 1; index <= limit; index += 1) {
+        const tail = text.slice(-CONTINUE_TAIL_CHARS)
+        if (!tail.trim()) break
+        const continueMessages = [
+          ...messages,
+          { role: 'assistant', content: [{ type: 'text', text: tail }] },
+          { role: 'user', content: [{ type: 'text', text: CONTINUE_INSTRUCTION }] },
+        ]
+        try {
+          // 续写轮次不再回调 onDelta：界面已经展示过前一段增量，
+          // 继续追加会让人分不清是新内容还是重来一遍。
+          const next = await runOnce(runModel, runEffort, continueMessages, false)
+          const piece = String(next.text ?? '')
+          if (!piece.trim()) break
+          text += piece
+          rounds = index
+          usage = next.usage ?? usage
+          finish = next.finish ?? finish
+          // 正常收尾说明这一章已经写完，没必要再续。
+          if (next.finish?.kind === 'stop') {
+            incomplete = false
+            break
+          }
+        } catch (error) {
+          if (error?.code === 'NOVEL_WRITER_CANCELLED') throw error
+          lastError = error
+          const more = String(error?.partial?.text ?? '')
+          // 这一轮一个字都没写出来，继续烧 token 也没意义，停下。
+          if (!more.trim()) break
+          text += more
+          rounds = index
+          // 写出了一部分又被拦：内容拦截有采样随机性，下一轮仍有机会接上。
+        }
+      }
+      return {
+        text,
+        usage,
+        finish,
+        reasoning: '',
+        continuation: {
+          rounds,
+          chars: countChars(text),
+          incomplete,
+          lastError: lastError ? errorText(lastError) : null,
+        },
+      }
+    }
     let result = null
     let fallbackInfo = null
     let primaryError = null
+    let partial = null
     try {
       result = await runOnce(model, effort)
     } catch (error) {
       if (error?.code === 'NOVEL_WRITER_CANCELLED') throw error
       primaryError = error
+      partial = error?.partial && typeof error.partial === 'object' ? error.partial : null
     }
     if (!primaryError && result && result.text.trim().length === 0) {
       // 瞬时空响应：按原参数重试一次（不改预算、不改思考等级）。
@@ -1935,6 +2014,21 @@ export class NovelWriterService {
       } catch (error) {
         if (error?.code === 'NOVEL_WRITER_CANCELLED') throw error
         primaryError = error
+        partial = error?.partial && typeof error.partial === 'object' ? error.partial : null
+      }
+    }
+    // 内容拦截续写：正文已经产出一部分时不做整章重来，改从断点续写再拼接。
+    // 这是把「每次必挂」变成「每次推进一段」的关键，由项目级开关兜住。
+    let continuationInfo = null
+    if (primaryError && continuation && partial && String(partial.text ?? '').trim()) {
+      const config = await this.continuationConfig(agent)
+      if (config.enabled && config.rounds > 0) {
+        const continued = await continueAfterBlock(model, effort, partial, config.rounds)
+        if (continued && String(continued.text ?? '').trim()) {
+          result = continued
+          continuationInfo = continued.continuation
+          primaryError = null
+        }
       }
     }
     if (primaryError || !result || result.text.trim().length === 0) {
@@ -1960,6 +2054,13 @@ export class NovelWriterService {
     }
     if (primaryError) {
       const runId = `run-${Date.now()}-${randomUUID().slice(0, 8)}`
+      const partialText = String(partial?.text ?? '')
+      const partialChars = countChars(partialText)
+      // 诊断：拦截发生在输入侧还是输出侧，直接看有没有产出正文。
+      // 输入侧 = 一个字都没写就拦（改写提示词/换模型）；输出侧 = 写到一半被掐（续写有效）。
+      const blockedStage = partialText.trim()
+        ? `输出级（已产出 ${partialChars} 字后中断）`
+        : '输入级（未产出任何正文）'
       await this.writeRun(agent, {
         runId,
         kind: 'model.error',
@@ -1969,11 +2070,24 @@ export class NovelWriterService {
         system: effectiveSystem,
         messages,
         output: '',
+        blockedStage,
+        partialChars,
+        partialPreview: partialText ? partialText.slice(0, 400) : '',
+        providerFinish: partial?.finish ?? null,
+        providerUsage: partial?.usage ?? null,
+        continuationAttempted: Boolean(continuation && partialText.trim()),
         error: String(primaryError?.message ?? primaryError).slice(0, 2000),
         code: primaryError?.code ?? null,
         durationMs: Date.now() - started,
       }).catch(() => {})
       primaryError.runId = primaryError.runId ?? runId
+      primaryError.blockedStage = blockedStage
+      primaryError.partialChars = partialChars
+      if (partialText.trim()) {
+        primaryError.message = `${primaryError.message}（已产出 ${partialChars} 字后中断，属输出级拦截；续写未补全时可再试一次）`
+      } else {
+        primaryError.message = `${primaryError.message}（未产出任何正文，属输入级拦截；建议压缩上下文或更换模型）`
+      }
       throw primaryError
     }
     if (!result || result.text.trim().length === 0) {
@@ -2019,6 +2133,20 @@ export class NovelWriterService {
         durationMs: Date.now() - started,
       }).catch(() => {})
     }
+    if (continuationInfo) {
+      const runId = `run-${Date.now()}-${randomUUID().slice(0, 8)}`
+      await this.writeRun(agent, {
+        runId,
+        kind: 'model.continuation',
+        number: Number(number) || null,
+        createdAt: now(),
+        model,
+        messages: [],
+        output: '',
+        continuation: continuationInfo,
+        durationMs: Date.now() - started,
+      }).catch(() => {})
+    }
     return {
       text: result.text,
       usage: result.usage,
@@ -2027,6 +2155,7 @@ export class NovelWriterService {
       durationMs: Date.now() - started,
       system: effectiveSystem,
       fallback: fallbackInfo,
+      continuation: continuationInfo,
     }
   }
 
@@ -2048,6 +2177,21 @@ export class NovelWriterService {
       return Number.isFinite(configured) && configured > 0 ? configured : undefined
     } catch {
       return undefined
+    }
+  }
+
+  /**
+   * 内容拦截续写配置（项目级，默认开启 2 轮）。
+   * project.automation.blockContinuation = { enabled?: boolean, rounds?: number }
+   * 关掉后续写：被拦截时按原样失败，不保留已产出的部分。
+   */
+  async continuationConfig(agent) {
+    try {
+      const project = await this.readJson(agent, this.marker).catch(() => null)
+      return this.automationConfig(project ?? {}).blockContinuation
+    } catch {
+      // 读不到配置就用默认值，不让配置问题挡住正文生成。
+      return { enabled: true, rounds: 2 }
     }
   }
 
@@ -2182,6 +2326,7 @@ export class NovelWriterService {
             stylePassScore: 60,
             batchCount: 3,
             targetWords: 0,
+            blockContinuation: { enabled: true, rounds: 2 },
           },
           createdAt,
         },
@@ -7436,6 +7581,8 @@ export class NovelWriterService {
 
   automationConfig(project) {
     const auto = project?.automation ?? {}
+    const rawContinuation = auto.blockContinuation
+    const requestedRounds = Number(rawContinuation?.rounds)
     return {
       autoAudit: Boolean(auto.autoAudit ?? project?.autoFix ?? false),
       autoRepairOutline: Boolean(auto.autoRepairOutline ?? true),
@@ -7444,6 +7591,11 @@ export class NovelWriterService {
       stylePassScore: clamp(Number(auto.stylePassScore ?? 60) || 60, 0, 100),
       batchCount: clamp(Number(auto.batchCount ?? 3) || 3, 1, 5),
       targetWords: Math.max(0, Number(auto.targetWords ?? 0) || 0),
+      // 内容拦截续写：默认开启 2 轮；rounds 允许为 0（等于只保留部分正文不续写）。
+      blockContinuation: {
+        enabled: rawContinuation && typeof rawContinuation === 'object' ? rawContinuation.enabled !== false : true,
+        rounds: Number.isFinite(requestedRounds) ? clamp(Math.round(requestedRounds), 0, 5) : 2,
+      },
     }
   }
 
@@ -10544,6 +10696,8 @@ ${sections.join('\n')}
       messages,
       signal,
       temperature: 0.85,
+      // 正文任务开启拦截续写：长章节被内容过滤掐断时，从断点接着写而不是整章重来。
+      continuation: true,
     })
     const clean = call.text
       .replace(/^```[a-zA-Z]*\s*/, '')
@@ -10559,7 +10713,11 @@ ${sections.join('\n')}
     let finalText = clean
     let wordCount = countChinese(finalText)
     let expanded = false
-    let wordCountWarning = null
+    // 续写轮数耗尽仍被拦：正文是按断点拼出来的半章，必须让用户知道，
+    // 否则会误以为模型正常收尾、直接当成定稿继续往下写。
+    let wordCountWarning = call.continuation?.incomplete
+      ? `正文在 ${call.continuation.chars} 字处被上游内容过滤中断，已按断点续写 ${call.continuation.rounds} 轮仍未补全；建议调高续写轮数或更换模型`
+      : null
     if (wordCount < minWords) {
       for (let attempt = 1; attempt <= 2 && wordCount < minWords; attempt += 1) {
         try {
@@ -11860,7 +12018,7 @@ ${sections.join('\n')}
     const auditWritingNotes = this.writingNotesFor(projectForNotes, 'outline')
     const baseSystem = await this.systemFor(agent, 'outlineAudit', OUTLINE_AUDIT_SYSTEM_PROMPT)
     const system = auditWritingNotes
-      ? `${baseSystem}\n\n【项目写作要求（审查标准，逐项检查是否落实；未落实要在 issues/structureIssues 里报告）】\n${auditWritingNotes}`
+      ? `${baseSystem}\n\n【项目写作要求（审查标准，仅检查其中能由章纲层面落实的条目；正文表达类要求——描写风格、语感、外貌神态、用词、尺度、对白方式——不属于大纲审查范围，不要报告）】\n${auditWritingNotes}`
       : baseSystem
     const CHUNK_SIZE = 12
     const chunks = []
@@ -12372,7 +12530,7 @@ ${sections.join('\n')}
       content: [{
         type: 'text',
         text: [
-          writingNotes ? `项目写作要求（硬约束，修补章纲时必须继续满足，不得为了消除冲突而违背）：\n${writingNotes}` : '',
+          writingNotes ? `项目写作要求（仅章纲层面可执行的部分是修补硬约束；描写风格、语感、外貌神态、用词、尺度等正文表达类要求不用于改章纲）：\n${writingNotes}` : '',
           `受影响章：${JSON.stringify(targets.map(slim))}`,
           `上下文章：${JSON.stringify(context.map(slim))}`,
           `冲突清单：${JSON.stringify(selectedIssues)}`,

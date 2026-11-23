@@ -950,7 +950,7 @@ export const OUTLINE_SYSTEM_PROMPT = [
   '能力体系必须按既定层级推进：不得让角色无铺垫跨级；若本章涉及能力变化，在 synopsis 中写明旧层级→新层级、变化原因与影响。',
   '分卷生成时以【本卷阶段控制】为准：本卷章节只能发生在“本卷舞台”（按题材：武侠/修真用地图，言情用场所与关系阶段，悬疑用案发地与调查范围）；本卷阶段目标达成、舞台迁移、主要对手更替或大事件收束，任一满足即可结束本卷并留钩子；战力天花板只是武侠/修真题材的可选参考，不要求每卷升级；每卷 8–12 章是参考，不是硬性章数。',
   '分卷收束硬规则：当本章真正达成【本卷阶段目标】或满足【离卷条件】（读者能明确看到目标实现/离卷发生）时，必须在该章对象里加 "volumeEnd": true，且全卷只能有一个收束章；本章没有达成就不标。不要为了凑章数强行标记收束，也不要在目标达成后继续原地打转/无限续写本卷内容；目标未达成但已写很多章时，应在 synopsis 里推进目标或向用户说明。',
-  'synopsis 写法：synopsis 是给正文用的结构说明，不是正文；用平实、明确的叙述写清时间/地点、本章谁要做什么、起因与冲突如何推进、结果、结尾状态、下一章钩子；不要用半文半白的文风，不要写对话台词，不要写场面细节的完整过程；事件内容无论敏感与否都按事实记录，省略、弱化或删除事件本身视为错误；场景要点只标类型、对象、方式、篇幅要求，细节留给正文发挥。',
+  'synopsis 写法：synopsis 是给正文用的结构说明，不是正文；用平实、明确的叙述写清时间/地点、本章谁要做什么、起因与冲突如何推进、结果、结尾状态、下一章钩子；文风只约束正文，synopsis 不模仿本书文风或语体（不写半文半白、不堆意象），不要写对话台词，不要写场面细节的完整过程；事件内容无论敏感与否都按事实记录，省略、弱化或删除事件本身视为错误；场景要点只标类型、对象、方式、篇幅要求，细节留给正文发挥。',
   '文风契约与 notes 只约束正文，不约束 synopsis 的写法（不要因为文风契约把 synopsis 写成半文半白）。',
 ].join('\n')
 
@@ -991,6 +991,7 @@ export const OUTLINE_COVERAGE_SYSTEM_PROMPT = [
   '只输出 JSON 对象，不要 Markdown 围栏，不要解释。',
   '格式：{"coverage":[{"item":编号,"status":"covered|partly|not_covered|na","evidence":"最近哪一章、什么事实"}],"mustApply":[编号数组]}。',
   '必须逐条对照编号清单；evidence 只引用给定最近章节里实际发生的事实，没有证据就判 not_covered，不要推测。',
+  '只判断能由章纲（事件、结构、人物出场/状态、主线推进、伏笔）落实的条目；描写风格、语感、外貌神态、用词、尺度等正文表达类条目标 na，不要进入 mustApply。',
   'mustApply 只收“最近 3 章没有落实、且属于跨章频率/累计类”的条目；一次性或已覆盖的不要收。',
 ].join('\n')
 
@@ -1017,6 +1018,7 @@ export const OUTLINE_REQUIREMENT_CHECK_SYSTEM_PROMPT = [
   '只输出 JSON 对象，不要 Markdown 围栏，不要解释。',
   '格式：{"gaps":[{"item":编号,"number":章号或0,"issue":"哪条要求没落实","advice":"补什么"}]}。',
   '只报告能对照编号清单与本批章纲证明的缺口；不要评价文笔；没有缺口返回空数组。',
+  '只检查能由章纲层面（事件、结构、人物出场/状态、主线推进、伏笔）落实的条目；描写风格、语感、外貌神态、用词、尺度等正文表达类要求不属于章纲范围，不要报告。',
 ].join('\n')
 
 export function buildOutlineRequirementCheckUserPrompt(input = {}) {
@@ -1111,15 +1113,8 @@ export function buildOutlineUserPrompt(input) {
     `全书预计章节数：${input.totalChapters || '未定'}`,
     `单章目标字数：${input.wordBudget}`,
     `已确认构思：\n${renderPremiseMarkdown(input.premise)}`,
-    `文风契约：\n${formatStyleFields(input.styleFields, { skipNotes: true })}`,
+    '注：文风契约只约束正文，不进入章纲；synopsis 只写事实与事件，不模仿任何文风或语体。',
   )
-  // 通用机制：把文风 notes 原文单独展示，避免被长 JSON 淹没。
-  // 具体题材要求由用户写在 notes / 提示词注入 / 本次额外要求里，插件不内置。
-  // notes 只约束正文；synopsis 按结构写，不模仿语体（见 system 的 synopsis 写法）。
-  const notes = String(input.styleFields?.notes ?? '').trim()
-  if (notes) {
-    lines.push('【文风补充要求（仅约束正文，synopsis 不模仿其语体）】', notes)
-  }
 
   if (input.volume) {
     lines.push('【本卷舞台与收束（参考）】')
@@ -1878,6 +1873,7 @@ export const OUTLINE_AUDIT_SYSTEM_PROMPT = [
   '格式：{"issues":[{"level":"warn|error","number":章节号,"message":"具体冲突","advice":"怎么改"}],"structureIssues":[{"type":"角色超载|桥段重复|主角被动|承诺未推进|调性漂移|因果薄弱","number":章号或0,"message":"具体判断","advice":"重规划建议"}]}。',
   '检查项：章纲是否空泛（synopsis 只有概括，缺具体人物、动作、结果）；时间线（先后、季节、地点移动是否可能）；人物位置与状态（上一章 synopsis 与下一章出场/状态是否矛盾，出场角色、身份和所在位置是否前后一致）；因果链（上一章 synopsis 是否支撑下一章剧情，章节之间是否自相矛盾）；伏笔（plant/payoff 是否对应、是否跨章回收）；设定（是否与既有角色/规则/地点冲突）；能力体系（境界是否无铺垫跨级、能力变化是否有来源与影响）；重复桥段（连续多章同一套路）。',
   '只报告能从前文摘要、章纲与设定中证明的冲突；不要评价文笔；没有冲突返回空数组。',
+  '审查范围只限章纲层面（事件、结构、人物出场/状态、时间线、主线推进、伏笔、设定一致性）；描写风格、语感、外貌神态、用词、尺度、对白方式等正文表达类要求不属于章纲审查范围，不要作为 issues/structureIssues 报告。',
   '两类问题必须分开：issues 只放可证明的一致性冲突（事实/时间线/位置/能力/因果/设定违反）；structureIssues 只放结构问题（角色超载=焦点名单>12 人或具名配角>8 人且没有场景拆分、重复但无升级的桥段、主角连续多章被动、主线停滞、支线挤占、焦点名单连续多卷几乎相同且没有新面孔/新关系变化=只提示轮换、不强制、promise 是否连续多章未兑现、类型/调性是否漂移、因果链是否薄弱），不要塞进 issues；synopsis 出现场记式/编号式/标签式标记（字母+数字代号、DayN、时间码、方括号场景标签、以「时间，地点。」开头的清单式写法）→ issues 报 type「非叙事标记」或「场记式开头」（一致性 warn）。',
   '时间锚点判定：章纲 time 只在 JSON 里有意义，synopsis 不要写日期代号/时间码。time 是本章开场，endDay/endPart 是本章收束；**一章可以跨时段（如从暮写到入夜），不要因为 synopsis 后半段到了另一个 part 就报时间线冲突**。只报这四类可证明冲突：① synopsis 开场事件与 time 的开场 day/part 明显矛盾；② 章内 endDay 早于 day，或同日 endPart 早于 part（晨→日→暮→夜）；③ 相邻 linear 章，本章 start 早于上一章 end（倒退，flashback/parallel 不参与）；④ 上一章结尾与本章开头写的是同一场连续戏（没有过夜/休整/赶路交代），但本章 start 比上一章 end 晚。没有 time 的章不要报；建议用 novel_outline action=update 改 time/end 或 synopsis，不要自动修。',
   '主线推进判定：同一里程碑/同一目标连续 >2 章无实质推进（只写相遇/查探/准备，没发生 mustHit 事件）→ structureIssues 记 type「主线停滞」，number 用区间起始章号，message 写范围与停滞内容；用人物相遇/新事件/新麻烦替代主线且未写清被迫（结果）/选择（所图）→ type「支线挤占」；synopsis 出现场记式/编号式/标签式标记表示时间或场景（字母+数字代号、DayN、时间码、方括号场景标签、以「时间，地点。」开头的清单式写法）→ issues 报 type「非叙事标记」或「场记式开头」（一致性 warn，message 引用片段），advice 改为把时间/场景融进叙事句。',
@@ -1892,6 +1888,7 @@ export const OUTLINE_REPAIR_SYSTEM_PROMPT = [
   '格式：{"chapters":[{"number":N,"title":"","synopsis":""}]}。',
   'synopsis 只写具体剧情梗概，不要拆成目标/冲突/转折/结果等标签。',
   '只输出列出的受影响章；只做消除冲突所需的最小改动；保留原有情节、人物与已埋伏笔；时间线与因果链必须前后衔接；不得无铺垫提升角色境界；不要评价文笔。',
+  '项目写作要求里属于正文表达类的条目（描写风格、语感、外貌神态、用词、尺度、对白方式）不影响章纲修复，不要为满足它们改动 synopsis；synopsis 只写事实，不模仿文风。',
 ].join('\n')
 
 export const VOLUME_PLAN_SYSTEM_PROMPT = [
