@@ -1423,20 +1423,67 @@ window.__ModuleLoader__.load({
         workspaces = null
       }
       // 优先把会话归入“本书目录”对应的工作区，并在输入框预填讨论上下文（不自动发送）
-      if (projectRoot && workspaces?.create && uiWorkspace?.startSession) {
+      const normalizePath = (value) => String(value ?? '').replace(/[\\/]+$/, '').toLowerCase()
+      const findWorkspaceId = async () => {
+        let createError = null
+        // 1) create 可能对已存在目录幂等返回；先试一次
         try {
           const view = await workspaces.create({ path: projectRoot })
-          const workspaceId = view?.id
-          if (workspaceId) {
-            uiWorkspace.startSession(workspaceId, {
-              prompt,
-              agentPreset: 'novel-writer',
-              whenDraftExists: 'replace',
-            })
-            return { copied: false, workspaceId }
+          if (view?.id) return view.id
+        } catch (error) {
+          createError = error
+        }
+        // 2) 从已有会话反查同一目录的 workspaceId（DSH 没有按路径查工作区的 API）
+        let scanned = 0
+        try {
+          const snapshot = sessions?.list?.getSnapshot?.()
+          const byId = snapshot?.byId && typeof snapshot.byId === 'object' ? snapshot.byId : {}
+          for (const summary of Object.values(byId)) {
+            if (!summary || typeof summary !== 'object') continue
+            scanned += 1
+            const rawWorkspace = summary.workspace
+            const workspaceId = summary.workspaceId ?? summary.workspaceID ?? summary.workspaceIdString ??
+              (typeof rawWorkspace === 'string' ? rawWorkspace : rawWorkspace?.workspaceId ?? rawWorkspace?.id) ?? null
+            if (!workspaceId) continue
+            const roots = [
+              summary.cwd,
+              summary.root,
+              summary.path,
+              summary.worktreePath,
+              summary.workspacePath,
+              (typeof rawWorkspace === 'object' ? rawWorkspace?.path : null),
+            ]
+              .filter((value) => typeof value === 'string' && value)
+              .map(normalizePath)
+            if (roots.includes(normalizePath(projectRoot))) return workspaceId
           }
         } catch {
-          // 工作区已存在或创建失败时，退回直接创建会话
+          // 反查失败继续
+        }
+        // 3) 从创建错误里提取可能的 workspace id（错误可能带 details）
+        try {
+          const text = `${String(createError?.message ?? '')} ${JSON.stringify(createError?.details ?? createError?.raw ?? '')}`
+          const uuid = text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i)
+          if (uuid) return uuid[0]
+        } catch {
+          // ignore
+        }
+        logClient('openWritingConversation.workspace-lookup-failed', {
+          projectRoot,
+          createError: String(createError?.message ?? createError ?? ''),
+          scanned,
+        })
+        return null
+      }
+      if (projectRoot && uiWorkspace?.startSession) {
+        const workspaceId = await findWorkspaceId()
+        if (workspaceId) {
+          uiWorkspace.startSession(workspaceId, {
+            prompt,
+            agentPreset: 'novel-writer',
+            whenDraftExists: 'replace',
+          })
+          return { copied: false, workspaceId }
         }
       }
       if (projectRoot && sessions?.create && uiWorkspace?.openSession) {
