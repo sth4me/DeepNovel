@@ -3625,6 +3625,8 @@ window.__ModuleLoader__.load({
         description: entry.description ?? '',
         traits: Array.isArray(entry.traits) ? entry.traits.join('、') : '',
         goal: entry.goal ?? '',
+        importance: entry.meta?.importance ?? '配角',
+        status: entry.meta?.status ?? '未登场',
       })
       useEffect(() => {
         setFields({
@@ -3633,14 +3635,17 @@ window.__ModuleLoader__.load({
           description: entry.description ?? '',
           traits: Array.isArray(entry.traits) ? entry.traits.join('、') : '',
           goal: entry.goal ?? '',
+          importance: entry.meta?.importance ?? '配角',
+          status: entry.meta?.status ?? '未登场',
         })
-      }, [entry.id, entry.name, entry.role, entry.description, entry.traits?.join('、'), entry.goal])
+      }, [entry.id, entry.name, entry.role, entry.description, entry.traits?.join('、'), entry.goal, entry.meta?.importance, entry.meta?.status])
       const dirty =
         fields.name !== (entry.name ?? '') ||
         fields.role !== (entry.role ?? '') ||
         fields.description !== (entry.description ?? '') ||
         fields.traits !== (Array.isArray(entry.traits) ? entry.traits.join('、') : '') ||
-        fields.goal !== (entry.goal ?? '')
+        fields.goal !== (entry.goal ?? '') ||
+        (category === 'characters' && (fields.importance !== (entry.meta?.importance ?? '配角') || fields.status !== (entry.meta?.status ?? '未登场')))
       const update = (key, value) => setFields((prev) => ({ ...prev, [key]: value }))
       const save = () => {
         const traits = fields.traits.split(/[、,，]/).map((item) => item.trim()).filter(Boolean)
@@ -3651,7 +3656,17 @@ window.__ModuleLoader__.load({
             name: fields.name,
             role: fields.role,
             description: fields.description,
-            ...(category === 'characters' ? { traits, goal: fields.goal } : {}),
+            ...(category === 'characters'
+              ? {
+                  traits,
+                  goal: fields.goal,
+                  meta: {
+                    ...(entry.meta ?? {}),
+                    importance: fields.importance,
+                    status: fields.status,
+                  },
+                }
+              : {}),
           },
         }, { toast: '设定已保存' })
       }
@@ -3703,6 +3718,22 @@ window.__ModuleLoader__.load({
           ? h('div', { className: 'nw-field' },
               h('label', { className: 'nw-label' }, '目标'),
               h('input', { className: 'nw-input', value: fields.goal, disabled: busy, placeholder: '他想要什么', onChange: (event) => update('goal', event.target.value) }),
+            )
+          : null,
+        category === 'characters'
+          ? h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' } },
+              h('div', { className: 'nw-field', style: { margin: 0 } },
+                h('label', { className: 'nw-label' }, '重要度'),
+                h('select', { className: 'nw-input', value: fields.importance, disabled: busy, onChange: (event) => update('importance', event.target.value) },
+                  ['主角', '核心', '配角', '龙套'].map((value) => h('option', { key: value, value }, value)),
+                ),
+              ),
+              h('div', { className: 'nw-field', style: { margin: 0 } },
+                h('label', { className: 'nw-label' }, '状态'),
+                h('select', { className: 'nw-input', value: fields.status, disabled: busy, onChange: (event) => update('status', event.target.value) },
+                  ['未登场', '活跃', '退场'].map((value) => h('option', { key: value, value }, value)),
+                ),
+              ),
             )
           : null,
         h('div', { className: 'nw-field' },

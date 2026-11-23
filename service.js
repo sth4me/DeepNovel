@@ -4294,17 +4294,28 @@ export class NovelWriterService {
     }
     const previous = await this.readJson(agent, 'story/bible/relations.json').catch(() => null)
     const cleanPositions = {}
+    const droppedPositions = []
     const source = positions ?? previous?.positions ?? {}
     for (const [name, point] of Object.entries(source ?? {})) {
-      if (!names.has(name)) continue
+      if (!names.has(name)) {
+        droppedPositions.push(name)
+        continue
+      }
       const x = Number(point?.x)
       const y = Number(point?.y)
-      if (Number.isFinite(x) && Number.isFinite(y)) cleanPositions[name] = { x, y }
+      if (!Number.isFinite(x) || !Number.isFinite(y)) {
+        droppedPositions.push(name)
+        continue
+      }
+      cleanPositions[name] = { x, y, ...(point?.label ? { label: String(point.label).slice(0, 40) } : {}) }
     }
     const payload = {
       status: 'confirmed',
       relations: next.slice(0, 200),
       positions: cleanPositions,
+      ...(droppedPositions.length > 0
+        ? { positionsWarning: `站位表格式应为 {"角色名":{"x":数字,"y":数字}}；已忽略 ${droppedPositions.length} 项：${droppedPositions.slice(0, 10).join('、')}` }
+        : {}),
       updatedAt: now(),
     }
     await this.writeJson(agent, 'story/bible/relations.json', payload)

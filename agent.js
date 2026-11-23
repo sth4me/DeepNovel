@@ -760,7 +760,7 @@ export function apply(ctx) {
         fields: {
           type: 'object',
           additionalProperties: true,
-          description: '条目字段：name/role/description',
+          description: '条目字段：name/role/description；角色还可带 traits/goal/meta（meta: {status:"未登场|活跃|退场", importance:"主角|核心|配角|龙套", firstChapter:数字|null}）',
         },
         instruction: { type: 'string', description: 'generate 时的额外要求' },
         relations: {
@@ -768,7 +768,7 @@ export function apply(ctx) {
           description: 'relations-save 时的人物关系数组：[{ from, to, type, note }]',
           items: { type: 'object', additionalProperties: true },
         },
-        positions: { type: 'object', additionalProperties: true, description: 'relations-save 时的角色站位表（可选）' },
+        positions: { type: 'object', additionalProperties: true, description: 'relations-save 时的角色站位表（可选）：{"角色名":{"x":数字,"y":数字}}；坐标是关系图位置，不是文字站位' },
         from: { type: 'string', description: 'relations-upsert / relations-remove 的一端角色名' },
         to: { type: 'string', description: 'relations-upsert / relations-remove 的另一端角色名' },
         type: { type: 'string', description: 'relations-upsert / relations-remove 的关系类型' },
