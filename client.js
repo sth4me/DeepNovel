@@ -3018,7 +3018,7 @@ window.__ModuleLoader__.load({
               type: 'button',
               className: 'nw-btn',
               disabled: busy || category === 'power' || category === 'relations' || category === 'foreshadow',
-              onClick: () => run('bible-update', { category, fields: { name: '新条目', description: '' } }, { toast: '已添加条目' }),
+              onClick: () => run('bible-update', { category, fields: { name: '新条目', description: '' } }, { toast: '已添加条目；设定转为待确认，请完善后重新确认设定' }),
             }, '+ 新增条目'),
           ),
           h('div', { className: 'nw-bible-tab-row secondary' },
@@ -4056,6 +4056,31 @@ function ChaptersWorkbench({ state, root, run, busy, running, setToast, focusCha
       const resourceRunning = (resource) => Boolean(resource && running && running[resource])
       const chapterBusy = (number) => resourceRunning(`chapter:${Number(number)}`)
       const outlineBusy = resourceRunning('outline')
+      const bibleNames = (kind) => {
+        const bible = state?.bible ?? {}
+        const list = kind === 'location' ? (bible.locations ?? []) : kind === 'faction' ? (bible.factions ?? []) : (bible.characters ?? [])
+        return new Set(list.map((item) => String(item?.name ?? '')))
+      }
+      const bibleCategory = (kind) => (kind === 'location' ? 'locations' : kind === 'faction' ? 'factions' : 'characters')
+      const kindLabelOf = (kind) => (kind === 'location' ? '地点' : kind === 'faction' ? '势力' : '角色')
+      const offerBibleSupplement = async (result) => {
+        const items = Array.isArray(result?.cast?.newNamedKinds) ? result.cast.newNamedKinds : []
+        const unknown = items.filter((item) => item?.name && !bibleNames(item.kind).has(item.name))
+        if (unknown.length === 0) return
+        const ok = await requestConfirm({
+          title: '章纲出现未登记的名字',
+          message: `章纲里出现了设定中没有的名字：\n${unknown.map((item) => `${item.name}（${kindLabelOf(item.kind)}）`).join('\n')}\n\n补充进设定？补充后设定会转为待确认，需要重新确认设定。`,
+          confirmLabel: '补充进设定',
+        })
+        if (!ok) return
+        for (const item of unknown) {
+          await run('bible-update', {
+            category: bibleCategory(item.kind),
+            fields: { name: item.name, description: '由章纲自动补充，待完善' },
+          }, { silent: true }).catch(() => {})
+        }
+        setToast?.(`已补充 ${unknown.length} 条设定；请到设定页完善并重新确认设定`)
+      }
       const allChapters = state.chapters ?? []
       const volumes = state.volumes ?? []
       const [volumeFilter, setVolumeFilter] = useState('all')
@@ -4666,6 +4691,7 @@ function ChaptersWorkbench({ state, root, run, busy, running, setToast, focusCha
                 const result = await run('outline-generate', { count: 3, volumeId }, { silent: true })
                 const gaps = Array.isArray(result?.requirementGaps) ? result.requirementGaps.length : 0
                 setToast?.(gaps > 0 ? `已生成后 3 章章纲；写作要求自检发现 ${gaps} 条未落实（见大纲审查）` : '已生成后 3 章章纲')
+                await offerBibleSupplement(result)
               },
             }, '生成后 3 章章纲'),
             h('button', {
@@ -4677,8 +4703,16 @@ function ChaptersWorkbench({ state, root, run, busy, running, setToast, focusCha
                 const result = await run('outline-generate', { fromChapter: selected, toChapter: selected, regenerate: true, volumeId }, { silent: true })
                 const gaps = Array.isArray(result?.requirementGaps) ? result.requirementGaps.length : 0
                 setToast?.(gaps > 0 ? `第 ${selected} 章章纲已重写；写作要求自检发现 ${gaps} 条未落实（见大纲审查）` : `第 ${selected} 章章纲已重写`)
+                await offerBibleSupplement(result)
               },
             }, '重生成本章章纲'),
+            h('button', {
+              type: 'button',
+              className: 'nw-btn',
+              disabled: busy || Boolean(lockMsg('outline-audit', {})),
+              title: '按当前设定与写作要求重新审核章纲（设定或要求变更后建议先重审）',
+              onClick: () => run('outline-audit', {}, { toast: '已重审章纲，结果见大纲审查' }),
+            }, '重审章纲'),
             h('button', { type: 'button', className: 'nw-btn', disabled: busy, onClick: confirmChapter }, '确认本章章纲'),
             (state?.outlineAudit?.issues?.length ?? 0) > 0
               ? h('button', { type: 'button', className: 'nw-btn', disabled: busy, title: `大纲体检发现 ${state.outlineAudit.issues.length} 个问题`, onClick: () => run('outline-repair', {}, { toast: '已修复大纲问题' }) }, `修复大纲（${state.outlineAudit.issues.length}）`)
