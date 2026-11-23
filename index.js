@@ -1265,6 +1265,11 @@ export function apply(ctx) {
           id: params.id,
           fields: params.fields,
         })
+      case 'bible-supplement':
+        return service.supplementBibleEntries(agent, {
+          items: params.items,
+          fromOutline: params.fromOutline === true,
+        }, signal)
       case 'bible-delete':
         return service.deleteBibleEntry(agent, { category: params.category, id: params.id, cleanup: params.cleanup === true })
       case 'bible-commit':

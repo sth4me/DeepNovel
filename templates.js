@@ -1176,6 +1176,50 @@ export const BIBLE_SYSTEM_PROMPT = [
   '- 与已确认的构思、文风和章纲保持一致，不新增与章纲冲突的设定。',
 ].join('\n')
 
+/** 增量补充设定：为缺失或指定条目生成完整设定，不整体重生成。 */
+export const BIBLE_SUPPLEMENT_SYSTEM_PROMPT = [
+  '你是中文长篇小说的设定编辑，负责补充缺失的设定条目（角色/地点/势力/规则/物品），不整体重写设定。',
+  '只输出 JSON 对象，不要 Markdown 围栏。',
+  '格式：{"entries":[{"kind":"character|location|faction|rule|item","name":"","role":"","description":"","traits":[],"goal":""}]}。',
+  '只补充给定清单或章纲中确实出现、且现有设定里没有的条目；不要重复已有名字，不要改动已有条目。',
+  '角色 role 写一句话定位（主角/对手/配角/师长等）；地点/势力/规则/物品只填 name 与 description；不需要的字段省略。',
+  '描述要具体、可执行，与已确认构思、文风和既有设定一致；信息不足时写最小合理设定，不要编造主线冲突或改变已有事实。',
+].join('\n')
+
+export function buildBibleSupplementUserPrompt(input = {}) {
+  const lines = [
+    `项目：${input.title ?? ''}（语言：${input.language ?? 'zh'}）`,
+  ]
+  if (input.premise) lines.push(`已确认构思：\n${renderPremiseMarkdown(input.premise)}`)
+  if (input.writingNotes) lines.push(renderWritingNotesBlock(input.writingNotes))
+  const bible = input.bible ?? {}
+  const names = (list) => (Array.isArray(list) ? list.map((entry) => String(entry?.name ?? '')).filter(Boolean) : [])
+  lines.push('【现有设定名单（不要重复）】', JSON.stringify({
+    characters: names(bible.characters).slice(0, 60),
+    locations: names(bible.locations).slice(0, 60),
+    factions: names(bible.factions).slice(0, 40),
+    rules: names(bible.rules).slice(0, 40),
+    items: names(bible.items).slice(0, 40),
+  }))
+  const requested = Array.isArray(input.requested) ? input.requested.filter((item) => item?.name) : []
+  if (requested.length > 0) {
+    lines.push('【需要补全的条目】', JSON.stringify(requested.map((item) => ({ name: String(item.name), kind: String(item.kind ?? 'character') }))))
+  } else {
+    lines.push('【需要补全的范围】从下面的章纲里找出既有设定名单里没有、但剧情确实需要的角色/地点/势力/规则/物品，生成完整条目。')
+  }
+  const chapters = Array.isArray(input.outlineChapters) ? input.outlineChapters : []
+  if (chapters.length > 0) {
+    lines.push('【章纲（只依据这些事实提取缺失项）】')
+    for (const chapter of chapters.slice(-12)) {
+      lines.push(`第${chapter.number}章 ${chapter.title || ''}：${String(chapter.synopsis || '').slice(0, 400)}`)
+    }
+    const maps = Array.isArray(input.volumeMaps) ? input.volumeMaps.filter(Boolean) : []
+    if (maps.length > 0) lines.push(`【本卷舞台（地点名称参考）】${maps.join('、')}`)
+  }
+  lines.push('只输出 JSON。')
+  return lines.join('\n')
+}
+
 export function buildBibleUserPrompt(input) {
   const lines = [
     `项目：${input.title}（语言：${input.language}）`,

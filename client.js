@@ -2995,6 +2995,37 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'nw-btn primary', disabled: busy || Boolean(lockMsg('bible-generate', { scope: 'all' })), title: lockMsg('bible-generate', { scope: 'all' }) ?? undefined, onClick: () => run('bible-generate', { scope: 'all', instruction: instruction || undefined }, { toast: '设定已生成' }) }, busy ? '生成中…' : '生成全部设定'),
             h('button', { type: 'button', className: 'nw-btn', disabled: busy || Boolean(lockMsg('bible-generate', { scope: 'characters' })), title: lockMsg('bible-generate', { scope: 'characters' }) ?? undefined, onClick: () => run('bible-generate', { scope: 'characters', instruction: instruction || undefined }, { toast: '角色已生成' }) }, '只生成角色'),
             h('button', { type: 'button', className: 'nw-btn', disabled: busy || Boolean(lockMsg('bible-generate', { scope: 'world' })), title: lockMsg('bible-generate', { scope: 'world' }) ?? undefined, onClick: () => run('bible-generate', { scope: 'world', instruction: instruction || undefined }, { toast: '世界设定已生成' }) }, '只生成世界'),
+            h('button', {
+              type: 'button',
+              className: 'nw-btn',
+              disabled: busy || Boolean(lockMsg('bible-supplement', { fromOutline: true })),
+              title: '从章纲提取未登记的角色/地点/势力等，由 AI 生成完整设定条目，确认后写入',
+              onClick: async () => {
+                const result = await run('bible-supplement', { fromOutline: true }, { silent: true })
+                const groups = [['characters', '角色'], ['locations', '地点'], ['factions', '势力'], ['rules', '规则'], ['items', '物品']]
+                const entries = groups.flatMap(([cat, label]) => (result?.[cat] ?? []).map((item) => ({ category: cat, label, item })))
+                if (entries.length === 0) {
+                  setToast?.('章纲里没有发现需要补充的设定条目')
+                  return
+                }
+                const ok = await requestConfirm({
+                  title: '补充设定（AI 生成）',
+                  message: `将补充 ${entries.length} 条设定：\n${entries.map(({ label, item }) => `${item.name}（${label}）`).join('\n')}\n\n写入后设定会转为待确认。`,
+                  confirmLabel: '写入设定',
+                })
+                if (!ok) return
+                for (const { category, item } of entries) {
+                  const fields = { name: item.name, description: item.description ?? '' }
+                  if (category === 'characters') {
+                    fields.role = item.role ?? ''
+                    fields.traits = Array.isArray(item.traits) ? item.traits : []
+                    fields.goal = item.goal ?? ''
+                  }
+                  await run('bible-update', { category, fields }, { silent: true }).catch(() => {})
+                }
+                setToast?.(`已补充 ${entries.length} 条设定；请检查后重新确认设定`)
+              },
+            }, '补充缺失（AI 生成）'),
             h('input', { className: 'nw-input', style: { flex: '1 1 240px', minWidth: '200px' }, value: instruction, placeholder: '生成要求（可留空）', disabled: busy, onChange: (event) => setInstruction(event.target.value) }),
             h('button', { type: 'button', className: 'nw-btn', disabled: busy || bible.characters.length === 0 || Boolean(lockMsg('bible-commit', {})), title: lockMsg('bible-commit', {}) ?? undefined, onClick: () => run('bible-commit', {}, { next: 'outline', toast: '设定已确认，下一步：大纲' }) }, '确认设定'),
             h('button', { type: 'button', className: 'nw-btn', disabled: busy, onClick: () => setImportOpen(true) }, '导入角色卡'),
@@ -3557,6 +3588,30 @@ window.__ModuleLoader__.load({
           },
         }, { toast: '设定已保存' })
       }
+      const supplement = async () => {
+        const kindOf = { characters: 'character', locations: 'location', factions: 'faction', rules: 'rule', items: 'item' }
+        const targetName = fields.name || entry.name
+        if (!targetName) {
+          setToast?.('先填名称，再让 AI 补全')
+          return
+        }
+        const result = await run('bible-supplement', { items: [{ name: targetName, kind: kindOf[category] ?? 'character' }] }, { silent: true })
+        const list = result?.[category] ?? []
+        const generated = list.find((item) => item.name === targetName) ?? list[0]
+        if (!generated) {
+          setToast?.('没有生成可补充的内容，可稍后重试')
+          return
+        }
+        setFields((prev) => ({
+          ...prev,
+          name: generated.name || prev.name,
+          role: generated.role ?? prev.role,
+          description: generated.description || prev.description,
+          traits: Array.isArray(generated.traits) ? generated.traits.join('、') : prev.traits,
+          goal: generated.goal ?? prev.goal,
+        }))
+        setToast?.('已生成补全内容，请检查后保存')
+      }
       return h('div', { className: 'nw-card' },
         h('div', { className: 'nw-row' },
           h('div', { className: 'nw-eyebrow' }, entry.id ?? '新条目'),
@@ -3619,6 +3674,13 @@ window.__ModuleLoader__.load({
                 onClick: () => run('library-character-save', { name: fields.name || entry.name }, { toast: '已存入角色库' }),
               }, '存入库')
             : null,
+          h('button', {
+            type: 'button',
+            className: 'nw-btn',
+            disabled: busy || !(fields.name || entry.name),
+            title: '让 AI 按构思/设定/章纲生成该条目缺失的内容，填入表单，确认后再保存',
+            onClick: supplement,
+          }, 'AI 补全'),
           h('button', {
             type: 'button',
             className: 'nw-btn danger',
@@ -4061,25 +4123,35 @@ function ChaptersWorkbench({ state, root, run, busy, running, setToast, focusCha
         const list = kind === 'location' ? (bible.locations ?? []) : kind === 'faction' ? (bible.factions ?? []) : (bible.characters ?? [])
         return new Set(list.map((item) => String(item?.name ?? '')))
       }
-      const bibleCategory = (kind) => (kind === 'location' ? 'locations' : kind === 'faction' ? 'factions' : 'characters')
-      const kindLabelOf = (kind) => (kind === 'location' ? '地点' : kind === 'faction' ? '势力' : '角色')
       const offerBibleSupplement = async (result) => {
         const items = Array.isArray(result?.cast?.newNamedKinds) ? result.cast.newNamedKinds : []
         const unknown = items.filter((item) => item?.name && !bibleNames(item.kind).has(item.name))
         if (unknown.length === 0) return
+        const generated = await run('bible-supplement', {
+          items: unknown.map((item) => ({ name: item.name, kind: item.kind || 'character' })),
+        }, { silent: true }).catch(() => null)
+        const groups = [['characters', '角色'], ['locations', '地点'], ['factions', '势力'], ['rules', '规则'], ['items', '物品']]
+        const entries = groups.flatMap(([category, label]) => (generated?.[category] ?? []).map((item) => ({ category, label, item })))
+        if (entries.length === 0) {
+          setToast?.('章纲出现未登记名字，但未能生成补充内容')
+          return
+        }
         const ok = await requestConfirm({
-          title: '章纲出现未登记的名字',
-          message: `章纲里出现了设定中没有的名字：\n${unknown.map((item) => `${item.name}（${kindLabelOf(item.kind)}）`).join('\n')}\n\n补充进设定？补充后设定会转为待确认，需要重新确认设定。`,
-          confirmLabel: '补充进设定',
+          title: '补充设定（AI 生成）',
+          message: `章纲出现未登记的名字，已生成以下设定：\n${entries.map(({ label, item }) => `${item.name}（${label}）`).join('\n')}\n\n写入设定？写入后设定会转为待确认。`,
+          confirmLabel: '写入设定',
         })
         if (!ok) return
-        for (const item of unknown) {
-          await run('bible-update', {
-            category: bibleCategory(item.kind),
-            fields: { name: item.name, description: '由章纲自动补充，待完善' },
-          }, { silent: true }).catch(() => {})
+        for (const { category, item } of entries) {
+          const fields = { name: item.name, description: item.description ?? '' }
+          if (category === 'characters') {
+            fields.role = item.role ?? ''
+            fields.traits = Array.isArray(item.traits) ? item.traits : []
+            fields.goal = item.goal ?? ''
+          }
+          await run('bible-update', { category, fields }, { silent: true }).catch(() => {})
         }
-        setToast?.(`已补充 ${unknown.length} 条设定；请到设定页完善并重新确认设定`)
+        setToast?.(`已补充 ${entries.length} 条设定；请检查后重新确认设定`)
       }
       const allChapters = state.chapters ?? []
       const volumes = state.volumes ?? []

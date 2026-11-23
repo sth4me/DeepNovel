@@ -67,6 +67,8 @@ import {
   BIBLE_SYSTEM_PROMPT,
   BIBLE_CHARACTERS_SYSTEM_PROMPT,
   BIBLE_WORLD_SYSTEM_PROMPT,
+  BIBLE_SUPPLEMENT_SYSTEM_PROMPT,
+  buildBibleSupplementUserPrompt,
   CHAPTER_REVIEW_SYSTEM_PROMPT,
   CAST_PLAN_SYSTEM_PROMPT,
   CHARACTER_STATE_SYSTEM_PROMPT,
@@ -5474,6 +5476,81 @@ export class NovelWriterService {
       }
     }
     return bible
+  }
+
+  /**
+   * 增量补充设定：为指定条目或章纲中缺失的角色/地点/势力等生成完整条目。
+   * 只返回生成结果，不写盘；由界面/助手确认后再 upsertBibleEntry。
+   */
+  async supplementBibleEntries(agent, options = {}, signal) {
+    await this.assertInitialized(agent)
+    const premise = await this.readJson(agent, 'story/premise.json').catch(() => null)
+    const style = await this.readJson(agent, 'story/style/contract.json').catch(() => null)
+    const project = await this.readJson(agent, this.marker)
+    const bible = await this.readBible(agent).catch(() => null)
+    const outline = await this.readJson(agent, 'story/plot/outline.json').catch(() => null)
+    const chapters = (outline?.volumes ?? []).flatMap((volume) => volume.chapters ?? [])
+    const volumeMaps = (outline?.volumes ?? []).map((volume) => String(volume.map ?? '')).filter(Boolean)
+    const fromOutline = options.fromOutline === true
+    const requested = Array.isArray(options.items)
+      ? options.items
+          .map((item) => ({ name: String(item?.name ?? '').trim(), kind: String(item?.kind ?? 'character') }))
+          .filter((item) => item.name)
+      : []
+    if (!fromOutline && requested.length === 0) throw new Error('请指定要补充的条目，或从章纲提取缺失项')
+    const system = await this.systemFor(agent, 'bibleSupplement', BIBLE_SUPPLEMENT_SYSTEM_PROMPT)
+    const userText = buildBibleSupplementUserPrompt({
+      title: project.title,
+      language: project.language ?? 'zh',
+      premise: premise?.chosen ?? null,
+      styleFields: style?.fields ?? {},
+      bible: bible ?? {},
+      requested,
+      fromOutline,
+      outlineChapters: chapters,
+      volumeMaps,
+      writingNotes: this.writingNotesFor(project, 'bible'),
+    })
+    const messages = [{ role: 'user', content: [{ type: 'text', text: userText }] }]
+    this.reportStage('generating', fromOutline ? '从章纲提取并生成设定条目' : '生成补充设定条目')
+    const generated = await this.callJsonModel(agent, {
+      kind: fromOutline ? 'bible.supplement.outline' : 'bible.supplement',
+      task: 'bible',
+      system,
+      messages,
+      signal,
+      temperature: 0.6,
+      inputHash: this.hashInputs({ premise: premise?.chosenHash ?? null, requested, fromOutline }),
+    })
+    const rawEntries = Array.isArray(generated?.parsed?.entries) ? generated.parsed.entries : []
+    const categoryOf = { character: 'characters', location: 'locations', faction: 'factions', rule: 'rules', item: 'items' }
+    const existingNames = {}
+    for (const category of BIBLE_CATEGORIES) {
+      existingNames[category] = new Set((bible?.[category] ?? []).map((entry) => String(entry?.name ?? '')))
+    }
+    const result = { characters: [], locations: [], factions: [], rules: [], items: [], skipped: [] }
+    for (const raw of rawEntries) {
+      const kind = Object.keys(categoryOf).includes(String(raw?.kind)) ? String(raw.kind) : 'character'
+      const category = categoryOf[kind]
+      const name = String(raw?.name ?? '').trim()
+      if (!name) continue
+      if (existingNames[category].has(name)) {
+        result.skipped.push({ name, kind })
+        continue
+      }
+      const entry = {
+        name,
+        description: String(raw?.description ?? '').slice(0, 800),
+      }
+      if (kind === 'character') {
+        entry.role = String(raw?.role ?? '').slice(0, 60)
+        entry.traits = Array.isArray(raw?.traits) ? raw.traits.map(String).filter(Boolean).slice(0, 8) : []
+        entry.goal = String(raw?.goal ?? '').slice(0, 300)
+      }
+      result[category].push(entry)
+    }
+    const total = BIBLE_CATEGORIES.reduce((sum, category) => sum + result[category].length, 0)
+    return { ...result, total, runId: generated?.runId ?? null }
   }
 
   async upsertBibleEntry(agent, options = {}) {
