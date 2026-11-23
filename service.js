@@ -6863,10 +6863,17 @@ export class NovelWriterService {
       : generated.parsed?.chapters
     const parsedMeta = generated.parsed && typeof generated.parsed === 'object' && !Array.isArray(generated.parsed) ? generated.parsed : {}
     const goldenThree = parsedMeta.goldenThree && typeof parsedMeta.goldenThree === 'object' ? parsedMeta.goldenThree : null
-    const newNamed = Array.isArray(parsedMeta.newNamed) ? parsedMeta.newNamed.map(String).filter(Boolean) : []
+    const newNamedRaw = Array.isArray(parsedMeta.newNamed) ? parsedMeta.newNamed : []
+    const newNamed = newNamedRaw
+      .map((item) => (typeof item === 'string' ? item : String(item?.name ?? '')))
+      .filter(Boolean)
+    const newNamedKinds = newNamedRaw
+      .map((item) => (typeof item === 'string' ? { name: item, kind: 'character' } : { name: String(item?.name ?? ''), kind: String(item?.kind ?? 'character') }))
+      .filter((item) => item.name)
     const castUsed = Array.isArray(parsedMeta.castUsed) ? parsedMeta.castUsed.map(String).filter(Boolean) : []
     if (newNamed.length > 0) {
-      castWarning = `模型提出了新名字（${newNamed.slice(0, 5).join('、')}）；首次出现不阻塞：预计复用请登记进角色池，一次性则改为身份指代`
+      const labels = newNamedKinds.map((item) => (item.kind === 'location' ? `${item.name}（地点）` : item.kind === 'faction' ? `${item.name}（势力）` : item.name))
+      castWarning = `模型提出了新名字（未登记）：${labels.slice(0, 5).join('、')}；不会写入 synopsis 事实：复用请登记进设定，一次性则改为身份指代`
     } else if (castUsed.some((name) => !castNameSet.has(name))) {
       const outside = castUsed.filter((name) => !castNameSet.has(name))
       const registered = new Set((bible.characters ?? []).map((character) => String(character.name)))
@@ -7148,6 +7155,7 @@ export class NovelWriterService {
           volumeId: volume.id,
           names: (volumeCast ?? []).map((item) => item.name),
           newNamed,
+          newNamedKinds,
           castUsed,
           warning: castWarning,
         },
@@ -7261,6 +7269,7 @@ export class NovelWriterService {
         volumeId: volume.id,
         names: (volumeCast ?? []).map((item) => item.name),
         newNamed,
+        newNamedKinds,
         castUsed,
         warning: castWarning,
       },
@@ -12018,7 +12027,7 @@ ${sections.join('\n')}
     const auditWritingNotes = this.writingNotesFor(projectForNotes, 'outline')
     const baseSystem = await this.systemFor(agent, 'outlineAudit', OUTLINE_AUDIT_SYSTEM_PROMPT)
     const system = auditWritingNotes
-      ? `${baseSystem}\n\n【项目写作要求（审查标准，仅检查其中能由章纲层面落实的条目；正文表达类要求——描写风格、语感、外貌神态、用词、尺度、对白方式——不属于大纲审查范围，不要报告）】\n${auditWritingNotes}`
+      ? `${baseSystem}\n\n【项目写作要求（审查标准，仅检查其中能由章纲层面落实的条目；设定/事实/因果/境界/称谓/地点/势力属于内容检查仍要报告；正文表达类要求——描写风格、语感、外貌神态、用词、尺度、对白方式——不属于大纲审查范围，不要报告）】\n${auditWritingNotes}`
       : baseSystem
     const CHUNK_SIZE = 12
     const chunks = []
@@ -12530,7 +12539,7 @@ ${sections.join('\n')}
       content: [{
         type: 'text',
         text: [
-          writingNotes ? `项目写作要求（仅章纲层面可执行的部分是修补硬约束；描写风格、语感、外貌神态、用词、尺度等正文表达类要求不用于改章纲）：\n${writingNotes}` : '',
+          writingNotes ? `项目写作要求（仅章纲层面可执行的部分是修补硬约束；设定/事实/境界/称谓/地点/势力类条目仍要满足；描写风格、语感、外貌神态、用词、尺度等正文表达类要求不用于改章纲）：\n${writingNotes}` : '',
           `受影响章：${JSON.stringify(targets.map(slim))}`,
           `上下文章：${JSON.stringify(context.map(slim))}`,
           `冲突清单：${JSON.stringify(selectedIssues)}`,

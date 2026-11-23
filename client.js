@@ -1411,7 +1411,7 @@ window.__ModuleLoader__.load({
      * 优先 sessions.create({cwd})，保证会话工作目录就是项目根目录（novel_* 工具才能读写正确项目）；
      * 客户端不支持时退回“打开空白会话 + 预填草稿”。
      */
-    async function openWritingConversation({ prompt, projectRoot }) {
+    async function openWritingConversation({ prompt, projectRoot, send = true }) {
       const uiWorkspace = resolveUiWorkspace()
       let sessions = null
       try {
@@ -1422,14 +1422,23 @@ window.__ModuleLoader__.load({
       if (projectRoot && sessions?.create && uiWorkspace?.openSession) {
         const sessionId = await sessions.create({ cwd: projectRoot, agentPreset: 'novel-writer' })
         uiWorkspace.openSession(sessionId)
-        try {
-          await sessions.using(sessionId, { source: 'controllerOperation' }, async (reference) => {
-            await reference.binding.session.prompt([{ type: 'text', text: prompt }], 'queue')
-          })
-        } catch {
-          // 会话已打开；即使首条消息发送失败，用户也能手动粘贴
+        if (send) {
+          try {
+            await sessions.using(sessionId, { source: 'controllerOperation' }, async (reference) => {
+              await reference.binding.session.prompt([{ type: 'text', text: prompt }], 'queue')
+            })
+          } catch {
+            // 会话已打开；即使首条消息发送失败，用户也能手动粘贴
+          }
+          return { copied: false }
         }
-        return
+        // 不自动发送：把上下文放进剪贴板，由用户粘贴并确认发送
+        try {
+          await navigator.clipboard.writeText(prompt)
+        } catch {
+          // 剪贴板不可用时，用户可从对话里自行输入
+        }
+        return { copied: true }
       }
       if (!uiWorkspace?.startSession) throw new Error('当前 DSH 版本不支持打开会话')
       uiWorkspace.startSession(undefined, {
@@ -1437,6 +1446,7 @@ window.__ModuleLoader__.load({
         agentPreset: 'novel-writer',
         whenDraftExists: 'append',
       })
+      return { copied: false }
     }
 
     function RunDetailModal({ detail, onClose, setToast }) {
@@ -2427,6 +2437,26 @@ window.__ModuleLoader__.load({
             })()
           : null,
         h('div', { className: 'nw-top-actions' },
+          h('button', {
+            type: 'button',
+            className: 'nw-btn ghost',
+            disabled: !root,
+            title: '打开绑定当前项目的对话，并把讨论上下文放进输入框（不自动发送）',
+            onClick: async () => {
+              const parts = [
+                `讨论项目${state?.project?.title ? `《${state.project.title}》` : ''}`,
+                `项目根目录：${root}`,
+              ]
+              if (focusChapter) parts.push(`当前章节：第 ${focusChapter} 章`)
+              parts.push('请先调用 novel_state 读取项目现状再回答；要改正文或章卡请用提案，等我确认后再落盘。')
+              try {
+                const result = await openWritingConversation({ prompt: parts.join('\n'), projectRoot: root, send: false })
+                setToast?.(result?.copied ? '已打开对话，讨论上下文已复制，粘贴到输入框后发送' : '已打开对话，把上下文粘贴到输入框后发送')
+              } catch (error) {
+                setToast?.(`打开对话失败：${String(error?.message ?? error)}`)
+              }
+            },
+          }, '在对话中讨论'),
           h(ThemeMenu, { theme, onTheme: setTheme }),
           h('button', { type: 'button', className: 'nw-btn ghost', title: '显示/隐藏右侧面板', onClick: () => setInspectorOpen((value) => !value) }, inspectorOpen ? '收起面板' : '面板'),
           h('button', { type: 'button', className: 'nw-btn ghost', title: '专注模式（Esc 退出）', onClick: () => setFocus((value) => !value) }, focus ? '退出专注' : '专注'),
@@ -3768,37 +3798,23 @@ window.__ModuleLoader__.load({
               h('div', { className: 'nw-actions' },
                 h('button', {
                   type: 'button',
-                  className: 'nw-btn',
-                  title: '打开一个绑定当前项目的 DSH 会话，并发送本章上下文',
-                  onClick: async () => {
-                    const prompt = [
-                      `我想讨论《${state?.project?.title ?? '当前项目'}》第 ${number} 章「${chapter.title ?? '未命名'}」。`,
-                      `项目根目录：${root}`,
-                      `本章章卡要点：${String(chapter.synopsis ?? '').slice(0, 300) || '（无）'}`,
-                      '请先调用 novel_state 读取项目现状再回答；如果要改正文或章卡，请用工具生成提案，等我确认后再落盘。',
-                    ].join('\n')
-                    try {
-                      await openWritingConversation({ prompt, projectRoot: root })
-                      setToast?.('已打开对话并发送本章上下文')
-                    } catch (error) {
-                      setToast?.(`打开对话失败：${String(error?.message ?? error)}`)
-                    }
-                  },
-                }, '在对话中讨论'),
-                h('button', {
-                  type: 'button',
                   className: 'nw-btn primary',
                   disabled: !run || !dirty,
-                  title: dirty ? undefined : '还没有改动',
-                  onClick: () => run?.('outline-update', {
-                    chapterId: chapter.id,
-                    fields: {
-                      title: cardEdit.title.trim(),
-                      wordBudget: Number(cardEdit.wordBudget) || null,
-                      synopsis: cardEdit.synopsis,
-                    },
-                  }, { toast: '章卡已保存' }),
-                }, '保存章卡'),
+                  title: dirty ? '保存前先经审阅确认，不直接落盘' : '还没有改动',
+                  onClick: async () => {
+                    const result = await run?.('propose-chapter-card', {
+                      number: chapter.number,
+                      fields: {
+                        title: cardEdit.title.trim(),
+                        wordBudget: Number(cardEdit.wordBudget) || null,
+                        synopsis: cardEdit.synopsis,
+                      },
+                      source: 'ui',
+                    }, { silent: true })
+                    if (result?.status === 'proposed') setToast?.('已生成章卡提案，请在「待审阅改动」里确认')
+                    else if (result?.status === 'unchanged') setToast?.('章卡没有改动')
+                  },
+                }, '保存章卡（待审阅）'),
                 h('span', { className: 'nw-muted', style: { fontSize: '11px' } }, chapter.status === 'confirmed' ? '已确认' : '待确认'),
               ),
               plant.length || payoff.length
@@ -9042,8 +9058,8 @@ function ChaptersWorkbench({ state, root, run, busy, running, setToast, focusCha
                   `项目根目录：${state.projectRoot}`,
                 ].join('\n')
                 try {
-                  await openWritingConversation({ prompt, projectRoot: state.projectRoot })
-                  setToast?.('已在对话中按构思流程问你')
+                  const result = await openWritingConversation({ prompt, projectRoot: state.projectRoot, send: false })
+                  setToast?.(result?.copied ? '已打开对话，构思访谈上下文已复制，粘贴到输入框后发送' : '已打开对话，把上下文粘贴到输入框后发送')
                 } catch (error) {
                   setToast?.(`打开对话失败：${String(error?.message ?? error)}`)
                 }
