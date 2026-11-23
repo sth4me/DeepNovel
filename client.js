@@ -1414,10 +1414,30 @@ window.__ModuleLoader__.load({
     async function openWritingConversation({ prompt, projectRoot, send = true }) {
       const uiWorkspace = resolveUiWorkspace()
       let sessions = null
+      let workspaces = null
       try {
         sessions = clientScope?.get?.('sessions') ?? null
+        workspaces = clientScope?.get?.('workspaces') ?? null
       } catch {
         sessions = null
+        workspaces = null
+      }
+      // 优先把会话归入“本书目录”对应的工作区，并在输入框预填讨论上下文（不自动发送）
+      if (projectRoot && workspaces?.create && uiWorkspace?.startSession) {
+        try {
+          const view = await workspaces.create({ path: projectRoot })
+          const workspaceId = view?.id
+          if (workspaceId) {
+            uiWorkspace.startSession(workspaceId, {
+              prompt,
+              agentPreset: 'novel-writer',
+              whenDraftExists: 'replace',
+            })
+            return { copied: false, workspaceId }
+          }
+        } catch {
+          // 工作区已存在或创建失败时，退回直接创建会话
+        }
       }
       if (projectRoot && sessions?.create && uiWorkspace?.openSession) {
         const sessionId = await sessions.create({ cwd: projectRoot, agentPreset: 'novel-writer' })
@@ -2451,7 +2471,7 @@ window.__ModuleLoader__.load({
               parts.push('请先调用 novel_state 读取项目现状再回答；要改正文或章卡请用提案，等我确认后再落盘。')
               try {
                 const result = await openWritingConversation({ prompt: parts.join('\n'), projectRoot: root, send: false })
-                setToast?.(result?.copied ? '已打开对话，讨论上下文已复制，粘贴到输入框后发送' : '已打开对话，把上下文粘贴到输入框后发送')
+                setToast?.(result?.copied ? '已打开对话，讨论上下文已复制，粘贴到输入框后发送' : '已打开本书目录的对话，上下文已预填，确认后发送')
               } catch (error) {
                 setToast?.(`打开对话失败：${String(error?.message ?? error)}`)
               }
@@ -9160,7 +9180,7 @@ function ChaptersWorkbench({ state, root, run, busy, running, setToast, focusCha
                 ].join('\n')
                 try {
                   const result = await openWritingConversation({ prompt, projectRoot: state.projectRoot, send: false })
-                  setToast?.(result?.copied ? '已打开对话，构思访谈上下文已复制，粘贴到输入框后发送' : '已打开对话，把上下文粘贴到输入框后发送')
+                  setToast?.(result?.copied ? '已打开对话，构思访谈上下文已复制，粘贴到输入框后发送' : '已打开本书目录的对话，访谈上下文已预填，确认后发送')
                 } catch (error) {
                   setToast?.(`打开对话失败：${String(error?.message ?? error)}`)
                 }
