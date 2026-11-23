@@ -8444,7 +8444,7 @@ function ChaptersWorkbench({ state, root, run, busy, running, setToast, focusCha
       const [questions, setQuestions] = useState([])
       const [answers, setAnswers] = useState(() => (savedDraft?.answers && typeof savedDraft.answers === 'object' ? savedDraft.answers : {}))
       const [interviewIndex, setInterviewIndex] = useState(() => Number(savedDraft?.interviewIndex ?? 0) || 0)
-      const [interviewDone, setInterviewDone] = useState(() => savedDraft?.interviewDone === true)
+      const [interviewDone, setInterviewDone] = useState(() => savedDraft?.interviewDone === true || Boolean(savedDraft && (savedDraft.title || savedDraft.premise || savedDraft.protagonist)))
       const [interviewInput, setInterviewInput] = useState('')
       const [refs, setRefs] = useState({ sources: [] })
       const [refId, setRefId] = useState(() => savedDraft?.referenceId ?? '')
@@ -8522,8 +8522,44 @@ function ChaptersWorkbench({ state, root, run, busy, running, setToast, focusCha
             interviewIndex,
             interviewDone,
           }).catch(() => {})
-        }, 800)
+        }, 300)
         return () => clearTimeout(timer)
+      }, [confirmed, state.projectRoot, fields, refId, pending, versions, answers, interviewIndex, interviewDone])
+
+      // 页面隐藏/离开时立即落盘：避免生成完没确认就切换页面导致草稿丢失
+      useEffect(() => {
+        if (confirmed || !state.projectRoot) return undefined
+        const flush = () => {
+          try {
+            fetch('/novel-writer/project-action', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              keepalive: true,
+              body: JSON.stringify({
+                projectRoot: state.projectRoot,
+                action: 'premise-save-draft',
+                params: {
+                  fields,
+                  referenceId: refId || null,
+                  pending: pending?.draft ?? null,
+                  versions,
+                  answers,
+                  interviewIndex,
+                  interviewDone,
+                },
+              }),
+            }).catch(() => {})
+          } catch {
+            // best-effort
+          }
+        }
+        const onVisibility = () => { if (document.visibilityState === 'hidden') flush() }
+        window.addEventListener('pagehide', flush)
+        document.addEventListener('visibilitychange', onVisibility)
+        return () => {
+          window.removeEventListener('pagehide', flush)
+          document.removeEventListener('visibilitychange', onVisibility)
+        }
       }, [confirmed, state.projectRoot, fields, refId, pending, versions, answers, interviewIndex, interviewDone])
 
       useEffect(() => {
@@ -8556,18 +8592,37 @@ function ChaptersWorkbench({ state, root, run, busy, running, setToast, focusCha
         length: { ...(prev.length ?? {}), [key]: Number(value) || 0 },
       }))
       const reference = (refs.sources ?? []).find((item) => item.id === refId) ?? null
-      const applyDraft = (draft) => setFields((prev) => ({
-        title: draft?.title || prev.title,
-        premise: draft?.premise || prev.premise,
-        protagonist: draft?.protagonist || prev.protagonist,
-        genre: Array.isArray(draft?.genre) && draft.genre.length ? draft.genre : prev.genre,
+      const mergeDraft = (base, draft) => ({
+        ...base,
+        title: draft?.title || base.title,
+        premise: draft?.premise || base.premise,
+        protagonist: draft?.protagonist || base.protagonist,
+        genre: Array.isArray(draft?.genre) && draft.genre.length ? draft.genre : base.genre,
         length: draft?.length
           ? {
-              chapters: Number(draft.length.chapters ?? prev.length?.chapters) || prev.length?.chapters || 0,
-              wordsPerChapter: Number(draft.length.wordsPerChapter ?? prev.length?.wordsPerChapter) || prev.length?.wordsPerChapter || 0,
+              chapters: Number(draft.length.chapters ?? base.length?.chapters) || base.length?.chapters || 0,
+              wordsPerChapter: Number(draft.length.wordsPerChapter ?? base.length?.wordsPerChapter) || base.length?.wordsPerChapter || 0,
             }
-          : prev.length,
-      }))
+          : base.length,
+      })
+      const applyDraft = (draft) => setFields((prev) => mergeDraft(prev, draft))
+      const saveDraftNow = (overrides = {}) => {
+        if (confirmed || !state.projectRoot) return
+        try {
+          runProjectAction(state.projectRoot, 'premise-save-draft', {
+            fields,
+            referenceId: refId || null,
+            pending: pending?.draft ?? null,
+            versions,
+            answers,
+            interviewIndex,
+            interviewDone,
+            ...overrides,
+          }).catch(() => {})
+        } catch {
+          // best-effort
+        }
+      }
 
       const send = async () => {
         const text = input.trim()
@@ -8716,22 +8771,19 @@ function ChaptersWorkbench({ state, root, run, busy, running, setToast, focusCha
           }, { silent: true })
           const draft = result?.drafts?.[0] ?? null
           if (draft) {
-            setFields((prev) => ({
-              title: draft.title || prev.title,
-              premise: draft.premise || prev.premise,
-              protagonist: draft.protagonist || prev.protagonist || String(answers.protagonist ?? ''),
-              reader: prev.reader || String(answers.audience ?? ''),
-              conflict: prev.conflict || String(answers.conflict ?? ''),
-              genre: Array.isArray(draft.genre) && draft.genre.length ? draft.genre : prev.genre,
-              length: draft.length
-                ? {
-                    chapters: Number(draft.length.chapters ?? prev.length?.chapters) || prev.length?.chapters || 12,
-                    wordsPerChapter: Number(draft.length.wordsPerChapter ?? prev.length?.wordsPerChapter) || prev.length?.wordsPerChapter || 2500,
-                  }
-                : prev.length,
-            }))
+            const nextFields = mergeDraft(fields, {
+              ...draft,
+              protagonist: draft.protagonist || String(answers.protagonist ?? ''),
+            })
+            nextFields.reader = nextFields.reader || String(answers.audience ?? '')
+            nextFields.conflict = nextFields.conflict || String(answers.conflict ?? '')
+            setFields(nextFields)
+            setInterviewDone(true)
+            saveDraftNow({ fields: nextFields, interviewDone: true })
+          } else {
+            setInterviewDone(true)
+            saveDraftNow({ interviewDone: true })
           }
-          setInterviewDone(true)
           setToast?.('访谈完成，草稿已整理，可继续修改后确认')
         } catch (error) {
           setToast?.(`整理失败：${String(error?.message ?? error)}；答案已保存，可重试或直接手写`)
@@ -8749,7 +8801,7 @@ function ChaptersWorkbench({ state, root, run, busy, running, setToast, focusCha
             h('h3', { className: 'nw-h3' }, '访谈问题未加载'),
             h('p', { className: 'nw-muted' }, '技能定义读取失败，可以「跳过访谈直接手写」。'),
             h('div', { className: 'nw-actions' },
-              h('button', { type: 'button', className: 'nw-btn primary', onClick: () => setInterviewDone(true) }, '跳过访谈，直接手写'),
+              h('button', { type: 'button', className: 'nw-btn primary', onClick: () => { setInterviewDone(true); saveDraftNow({ interviewDone: true }) } }, '跳过访谈，直接手写'),
             ),
           )
         }
@@ -8762,7 +8814,7 @@ function ChaptersWorkbench({ state, root, run, busy, running, setToast, focusCha
               type: 'button',
               className: 'nw-btn ghost',
               style: { marginLeft: 'auto' },
-              onClick: () => setInterviewDone(true),
+              onClick: () => { setInterviewDone(true); saveDraftNow({ interviewDone: true }) },
             }, '跳过访谈，直接手写'),
           ),
           h('div', { style: { display: 'flex', gap: '4px', flexWrap: 'wrap', marginTop: '8px' } },
@@ -9086,14 +9138,21 @@ function ChaptersWorkbench({ state, root, run, busy, running, setToast, focusCha
                   h('button', {
                     type: 'button',
                     className: 'nw-btn primary',
-                    onClick: () => { applyDraft(pending.draft); setPending(null) },
+                    onClick: () => {
+                      const nextFields = mergeDraft(fields, pending.draft)
+                      setFields(nextFields)
+                      setPending(null)
+                      saveDraftNow({ fields: nextFields, pending: null })
+                    },
                   }, '保留整理结果'),
                   h('button', {
                     type: 'button',
                     className: 'nw-btn',
                     onClick: () => {
-                      setVersions((prev) => [...prev, { ...pending.draft, label: pending.draft.title || `写法 ${prev.length + 1}` }])
+                      const nextVersions = [...versions, { ...pending.draft, label: pending.draft.title || `写法 ${versions.length + 1}` }]
+                      setVersions(nextVersions)
                       setPending(null)
+                      saveDraftNow({ versions: nextVersions, pending: null })
                     },
                   }, '存为写法'),
                   h('button', { type: 'button', className: 'nw-btn ghost', onClick: () => setPending(null) }, '撤销'),
@@ -9108,7 +9167,12 @@ function ChaptersWorkbench({ state, root, run, busy, running, setToast, focusCha
                   type: 'button',
                   className: 'nw-btn',
                   disabled: working,
-                  onClick: () => { applyDraft(version); setToast?.('已切换到这个写法') },
+                  onClick: () => {
+                    const nextFields = mergeDraft(fields, version)
+                    setFields(nextFields)
+                    saveDraftNow({ fields: nextFields })
+                    setToast?.('已切换到这个写法')
+                  },
                 }, version.label || `写法 ${index + 1}`)),
               )
             : null,
