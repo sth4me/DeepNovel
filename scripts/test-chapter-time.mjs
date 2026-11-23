@@ -58,7 +58,7 @@ assert.ok(prompt.includes('允许一章跨时段'), '应说明一章可跨时段
 assert.ok(prompt.includes('endDay'), '应含收束锚点')
 assert.ok(prompt.includes('flashback/parallel 不参与线性顺序'), 'flashback/parallel 不参与线性顺序')
 assert.ok(prompt.indexOf('【时间锚点') > prompt.indexOf('【本卷目标与本章位置（最高优先级）】'), '时间锚点在最高优先级块之后')
-assert.ok(prompt.indexOf('【时间锚点') < prompt.indexOf('文风契约：'), '时间锚点在文风契约之前')
+assert.ok(!prompt.includes('文风契约：'), '大纲提示词不应注入文风契约')
 
 // ---------- 项目数据 ----------
 await service.initProject(project, { title: '时间锚点' })

@@ -127,7 +127,7 @@ assert.ok(singlePrompt.includes('本卷第 5/10 章'), `应含正确位置（第
 assert.ok(singlePrompt.includes('本卷已写 4 章'), '应含已写章数')
 assert.ok(singlePrompt.includes('距卷末约 5 章'), '应含剩余章数')
 assert.ok(singlePrompt.includes('纪小棠进入白鹿书院'), '应含离卷条件')
-assert.ok(singlePrompt.indexOf('【本卷目标与本章位置（最高优先级）】') < singlePrompt.indexOf('文风契约：'), '最高优先级块应在文风契约之前')
+assert.ok(!singlePrompt.includes('文风契约：'), '大纲提示词不应注入文风契约')
 assert.ok(singlePrompt.includes('允许时间跳跃/转场'), '应允许转场')
 assert.ok(singlePrompt.includes('连续超过 2 章'), '应含停滞规则')
 assert.ok(singlePrompt.includes('不得用「遇见新人物/新事件/新麻烦」替代主线'), '应禁止用新人替代主线')
