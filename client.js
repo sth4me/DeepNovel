@@ -3903,7 +3903,9 @@ window.__ModuleLoader__.load({
         setCardEdit(current
           ? { title: current.title ?? '', wordBudget: String(current.wordBudget ?? ''), synopsis: current.synopsis ?? '' }
           : null)
-      }, [number, valid, state?.outline])
+        // 依赖章卡字段本身：保存章卡提案只会刷新 state 引用而字段不变，
+        // 此时不能重置编辑内容（否则点保存就会还原）；字段真正变化（提案被接受/助手改动）才同步。
+      }, [number, valid, chapter?.title, chapter?.wordBudget, chapter?.synopsis])
 
       const shellClass = embedded ? 'nw-inspector-embedded' : 'nw-inspector'
       if (!valid || !chapter) {
