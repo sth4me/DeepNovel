@@ -3971,8 +3971,14 @@ window.__ModuleLoader__.load({
                       },
                       source: 'ui',
                     }, { silent: true })
-                    if (result?.status === 'proposed') setToast?.('已生成章卡提案，请在「待审阅改动」里确认')
-                    else if (result?.status === 'unchanged') setToast?.('章卡没有改动')
+                    if (result?.status === 'proposed') {
+                      setToast?.('已生成章卡提案，请在「待审阅改动」里确认')
+                      try {
+                        window.dispatchEvent(new Event('deepnovel:proposals-changed'))
+                      } catch {
+                        // 事件派发失败不影响提案本身
+                      }
+                    } else if (result?.status === 'unchanged') setToast?.('章卡没有改动')
                   },
                 }, '保存章卡（待审阅）'),
                 h('span', { className: 'nw-muted', style: { fontSize: '11px' } }, chapter.status === 'confirmed' ? '已确认' : '待确认'),
@@ -4266,6 +4272,12 @@ function ChaptersWorkbench({ state, root, run, busy, running, setToast, focusCha
         }
       }
       useEffect(() => { reloadProposals() }, [root, state?.chapters?.length])
+      // 章卡提案/助手写入提案变化时刷新待审阅列表
+      useEffect(() => {
+        const handler = () => { reloadProposals() }
+        window.addEventListener('deepnovel:proposals-changed', handler)
+        return () => window.removeEventListener('deepnovel:proposals-changed', handler)
+      }, [root])
       const chapters = volumeFilter === 'all'
         ? allChapters
         : allChapters.filter((item) => item.volumeId === volumeFilter)
@@ -4939,7 +4951,17 @@ function ChaptersWorkbench({ state, root, run, busy, running, setToast, focusCha
                             setToast('正文已被改动，提案未应用；请让助手基于最新正文重新生成')
                             return
                           }
-                          if (result?.applied) setToast('已接受并写入')
+                          if (result?.applied) {
+                            setToast('已接受并写入')
+                            // 章卡提案接受后刷新当前章详情，避免章卡仍显示旧值
+                            if (proposal.kind === 'chapter-card' && Number.isFinite(Number(selected))) {
+                              try {
+                                setDetail(await fetchProjectChapter(root, selected))
+                              } catch {
+                                // 详情刷新失败不影响写入结果
+                              }
+                            }
+                          }
                           setOpenProposal(null)
                           reloadProposals()
                         },
